@@ -61,7 +61,7 @@ namespace FlashKit {
             string title=tool==1?(tokens.Count==0?"添加验证账户":"已添加 "+tokens.Count+" 个账户"):tool==3?"输入算式，即时计算":"中英文自动互译";
             string tip=tool==1?"支持 Base32 密钥或 otpauth 链接":tool==3?"支持括号、百分比、乘方和常用函数":"停顿 0.5 秒自动翻译，Ctrl + Enter 立即翻译";
             if(tool==5){title="按名称查找文件";tip="在搜索栏输入 f 和空格，再输入文件名";}
-            if(tool==6){title="格式化与校验 JSON";tip="直接粘贴 JSON，查看缩进或压缩为一行";}
+            if(tool==6){title="格式化与校验 JSON";tip="F11 全屏查看，Ctrl + F 搜索字段或值";}
             if(tool==7){title="文本编解码";tip="Base64、URL、Unicode 和 HTML 实体";}
             if(tool==8){title="生成 UUID v4";tip="输入 uuid 回车复制，或选择批量生成";}
             Add(p,Tile(tool,62),170,41);
@@ -91,7 +91,7 @@ namespace FlashKit {
             string prefix=box.Text.Remove(box.SelectionStart,box.SelectionLength).Trim();
             if(prefix!="" && !prefix.Equals("json",StringComparison.OrdinalIgnoreCase))return;
             string raw=(e.DataObject.GetData(DataFormats.UnicodeText) as string??"").Trim();
-            if(!raw.StartsWith("{") && !raw.StartsWith("["))return;
+            if(!JsonPayload.LooksLike(raw))return;
             e.CancelCommand();
             Navigate(6,raw);
         }
@@ -109,7 +109,7 @@ namespace FlashKit {
                 if(arg!=""){SetPanelSize(FullBody);FileSearch(arg);return;}
                 hits.Add(new MatchItem{Tool=5,Name=names[5],Info="输入 f 文件名",Run=()=>Navigate(5)});
             }
-            if(verb=="json" || s.StartsWith("{") || s.StartsWith("[")){
+            if(verb=="json" || JsonPayload.LooksLike(s)){
                 hits.Add(new MatchItem{Tool=6,Name=names[6],Info="本地校验",Run=()=>Navigate(6,verb=="json"?arg:s)});
                 ShowHits(hits);return;
             }

@@ -14,9 +14,20 @@ using System.Web.Script.Serialization;
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 [assembly: System.Reflection.AssemblyTitle("闪启")]
 [assembly: System.Reflection.AssemblyProduct("FlashKit")]
-[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.2.3.0")]
 
 namespace FlashKit {
+    static class EditorDependency {
+        internal static void Register() {
+            var assembly=new Lazy<System.Reflection.Assembly>(()=>{
+                using(var stream=typeof(EditorDependency).Assembly.GetManifestResourceStream("editor.dll"))
+                using(var reader=new BinaryReader(stream))
+                    return System.Reflection.Assembly.Load(reader.ReadBytes((int)stream.Length));
+            });
+            AppDomain.CurrentDomain.AssemblyResolve+=(o,e)=>
+                new System.Reflection.AssemblyName(e.Name).Name=="ICSharpCode.AvalonEdit"?assembly.Value:null;
+        }
+    }
     static class TimeTool {
         public static readonly DateTimeOffset Epoch = new DateTimeOffset(1970,1,1,0,0,0,TimeSpan.Zero);
         public static long Millis(DateTimeOffset t) { return (long)Math.Floor((t-Epoch).Ticks/10000m); }
@@ -186,7 +197,7 @@ namespace FlashKit {
         static readonly HttpClient Http=new HttpClient {Timeout=TimeSpan.FromSeconds(12)};
         static readonly DateTimeOffset[] pauseUntil=new DateTimeOffset[2];
         static Translator(){
-            Http.DefaultRequestHeaders.UserAgent.ParseAdd("FlashKit/1.1.0 (Windows NT 10.0; Win64; x64)");
+            Http.DefaultRequestHeaders.UserAgent.ParseAdd("FlashKit/1.2.3 (Windows NT 10.0; Win64; x64)");
         }
         internal sealed class Limited : Exception {
             public Limited(bool google):base((google?"Google":"MyMemory")+" 暂时限制了请求。"){}

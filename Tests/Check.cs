@@ -17,6 +17,7 @@ namespace FlashKit {
             Console.WriteLine("OK "+label);
         }
         [STAThread] static int Main(){
+            EditorDependency.Register();
             Storage.Root=Path.Combine(Path.GetTempPath(),"FlashKitTests-"+Guid.NewGuid().ToString("N"));
             try {
                 VerifyTaps();
@@ -52,6 +53,8 @@ namespace FlashKit {
             finally {string file=Path.Combine(Storage.Root,"mock.dat");if(File.Exists(file))File.Delete(file);if(Directory.Exists(Storage.Root) && !Directory.EnumerateFileSystemEntries(Storage.Root).Any())Directory.Delete(Storage.Root);}
         }
         static void VerifyLocalTools() {
+            VerifyJsonPath();
+            VerifyJsonStrings();
             string json="{\"id\":12345678901234567890123456789,\"id\":-4.32E+010,\"data\":[true,null,{},\"\\u4F60\\\" \"]}";
             Expect(JsonLayout.Format(JsonLayout.Format(json,2),0)==json,"preserve precision, duplicate properties and escapes");
             foreach(var invalid in new[]{"[1,]","{\"a\": 01}","false true","{foo:1}","[\"\\x30\"]","[1e]","{","[1 2]"}) {
@@ -63,6 +66,47 @@ namespace FlashKit {
             for(int i=0;i<4;i++)Expect(Codecs.ConvertText(Codecs.ConvertText(test,i,false),i,true)==test,Codecs.Labels[i]+" UTF-8 round trip");
             Expect(Codecs.ConvertText("a+b %",1,false)=="a%2Bb%20%25","URL component escaping");
             try{Codecs.ConvertText("%%%!",0,true);throw new Exception("invalid Base64");}catch(FormatException){}
+        }
+        internal const string Body=@"{""code"":0,""message"":""\u6210\u529f"",""data"":[],""page_num"":1,""page_size"":500,""total"":0}";
+        static string Quote(string value){return new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(value);}
+        internal static readonly string Log="{\"level\":\"INFO\",\"service.id\":\"demo\",\"code\":200,\"body\":"+Quote(Body)+"}";
+        static void VerifyJsonStrings(){
+            string decoded=Body.Replace(@"\u6210\u529f","成功");
+            Expect(JsonLayout.Extract(Log,"body")==decoded && JsonLayout.Extract(Log,"$.body.message")=="\"成功\"","decode log body and Unicode message by path");
+            Expect(JsonLayout.Extract(Log,"code")=="200" && JsonLayout.Extract(Log,"body.code")=="0" &&
+                JsonLayout.Extract(Log,"body.data")=="[]" && JsonLayout.Extract(Log,"[\"service.id\"]")=="\"demo\"","distinguish outer and inner values");
+            string deep="{\"records\":"+Quote(Quote("["+Log+"]"))+"}";
+            Expect(JsonLayout.Extract(deep,"records.0.body.page_size")=="500" && JsonLayout.Extract(deep,"records[0].body.message")=="\"成功\"","nested encoded array and object");
+            Expect(JsonLayout.Expand(deep)=="{\"records\":["+Log.Replace(Quote(Body),decoded)+"]}","expand all encoded values");
+            string plain=@"{""{}"":""[not JSON]"",""n"":""001"",""t"":""true"",""u"":""\\u6210"",""path"":""C:\\temp\\file""}";
+            Expect(JsonLayout.Expand(plain)==plain && JsonLayout.Extract(plain,"n")=="\"001\"","plain strings, keys and literal escapes preserved");
+            try{JsonLayout.Extract(plain,"n.x");throw new Exception("matched a plain string");}catch(JsonPathError){}
+            Expect(JsonClipboard.Valid(Quote(Body)) && JsonLayout.Extract(Quote(Body),"message")=="\"成功\"" &&
+                !JsonClipboard.Valid(Quote("plain")) && !JsonClipboard.Valid(Quote("{oops}")),"clipboard accepts only structured string values");
+            Expect(JsonPayload.LooksLike(Quote(Body)) && !JsonPayload.LooksLike(Quote("hello")) &&
+                JsonLayout.Extract(Quote(Body).Trim('"'),"code")=="0","recognize quoted JSON and escaped object text");
+            string marked="{\\\n&#x20; \"url\": \"https\\://example.invalid\",\\\n&#x20; \"body\": "+
+                Quote(Body).Replace(@"\\u",@"\\\u").Replace("\\\"","\\\\\"")+"\\\n}";
+            Expect(JsonClipboard.Valid(marked) && JsonLayout.Extract(marked,"body.message")=="\"成功\"" &&
+                JsonLayout.Extract(marked,"url")=="\"https://example.invalid\"","chat-escaped log with line continuations");
+        }
+        static void VerifyJsonPath() {
+            const string sample="{\"data\":{\"records\":[{\"id\":90071992547409931234,\"value\":null},{\"id\":2,\"value\":true}],\"a.b\":\"中文\",\"\\u0061bc\":\"123\"},\"data2\":0}";
+            Expect(JsonLayout.Extract(sample,"data.records.0.id")=="90071992547409931234","dot path preserves long numbers");
+            Expect(JsonLayout.Extract(sample,"$.data.records[1].value")=="true","bracket index with root");
+            Expect(JsonLayout.Extract(sample,".data.records.0.value")=="null","null is a real value");
+            Expect(JsonLayout.Extract(sample,"data[\"a.b\"]")=="\"中文\"" && JsonLayout.Extract(sample,"data.abc")=="\"123\"","literal dot and escaped keys");
+            Expect(JsonLayout.Extract("[1,2,3]","[1]")=="2" && JsonLayout.Extract(sample,"$")==sample,"array root and reset");
+            foreach(string path in new[]{"data.unknown","data.records[9]","data.records.0.id.x","data..x","data.records[]","data.records[","data."}){
+                try{JsonLayout.Extract(sample,path);throw new Exception("accepted bad path "+path);}catch(JsonPathError){}
+            }
+            Expect(JsonClipboard.Valid(sample) && JsonClipboard.Valid("[1,2]") && !JsonClipboard.Valid("123") && !JsonClipboard.Valid("[1,]") && !JsonClipboard.Valid("other"),"clipboard only accepts valid containers");
+            int reads=0;
+            var sequence=new[]{"plain text","{broken}","[1,2]","{}"}.Select(s=>new Func<System.Threading.Tasks.Task<string>>(()=>{
+                reads++;return System.Threading.Tasks.Task.FromResult(s);
+            }));
+            var picked=JsonClipboard.FirstValid(sequence,()=>true).GetAwaiter().GetResult();
+            Expect(picked=="[1,2]" && reads==3,"newest valid JSON wins; older clipboard entries not read");
         }
         static void VerifyTaps() {
             var taps=new AltTaps();
@@ -137,12 +181,8 @@ namespace FlashKit {
             string pasted="{\n  \"a\": [1, 2]\n}";
             var paste=new DataObjectPastingEventArgs(new DataObject(DataFormats.UnicodeText,pasted),false,DataFormats.UnicodeText);
             query.RaiseEvent(paste);
-            Check.Expect(page==6 && paste.CommandCancelled && JsonLayout.Format(TranslationBox(true).Text,0)=="{\"a\":[1,2]}","multiline JSON paste from home");
-            Navigate(-1,"json {\"name\":\"闪启\",\"items\":[1,2,3],\"ok\":true}");enter();
-            Check.Expect(page==6 && TranslationBox(true).Text.Contains(Environment.NewLine),"JSON command auto formats");
-            Shot("json");
-            TranslationBox(false).Text="{\n\"x\": 1,}";
-            Check.Expect(TranslationBox(true).Text=="" && body.Children.OfType<TextBlock>().Any(t=>t.Text.Contains("第 2 行")),"JSON inline error");
+            Check.Expect(page==6 && paste.CommandCancelled && JsonLayout.Format(jsonView.Editor.Text,0)=="{\"a\":[1,2]}","multiline JSON paste from home");
+            VerifyJsonPanel();
             Navigate(-1,"base64 你好，闪启！");enter();
             Check.Expect(page==7 && TranslationBox(true).Text==Convert.ToBase64String(Encoding.UTF8.GetBytes("你好，闪启！")),"codecs panel");
             Shot("codecs");
@@ -176,6 +216,66 @@ namespace FlashKit {
             Navigate(-1,"f FlashKit.exe");
             WaitFor(()=>fileSearch==null,18000);
             Check.Expect(body.Children.OfType<TextBlock>().Any(t=>t.Text.Contains(" 项") && !t.Text.StartsWith("0 ")),"default scope finds workspace binary");
+        }
+        void VerifyJsonPanel() {
+            string raw="{\"name\":\"闪启\",\"settings\":{\"theme\":\"light\",\"enabled\":true},\"tools\":[{\"name\":\"时间戳转换\",\"shortcut\":\"Alt + 1\"},{\"name\":\"JSON 格式化\",\"shortcut\":\"Alt + 7\"}],\"message\":\"braces } [ in a string\",\"count\":2}";
+            Navigate(-1,"json "+raw);enter();
+            var view=jsonView;
+            Check.Expect(page==6 && view.Editor.Text.Contains(Environment.NewLine) && view.Original==raw,"JSON command auto formats");
+            WaitFor(()=>false,120);Shot("json");
+            string all=view.Editor.Text;
+            Check.Expect(view.Folds.AllFoldings.Count()==5,"structural groups ignore brackets in strings");
+            view.Fold(true);
+            Check.Expect(view.Folds.AllFoldings.Count(f=>f.IsFolded)==4 && view.Editor.Text==all,"fold subtrees without modifying full text");
+            Shot("folded");
+            view.Find.Text="shortcut";
+            Check.Expect(view.Editor.SelectedText=="shortcut" && view.Folds.AllFoldings.Count(f=>f.IsFolded)==2,"find reveals folded array and object");
+            int offset=view.Editor.SelectionStart;
+            view.Step(1);Check.Expect(view.Editor.SelectionStart>offset,"next match");
+            view.Step(-1);Check.Expect(view.Editor.SelectionStart==offset,"previous match");
+            WaitFor(()=>false,100);Shot("json-search");
+            view.HandleKey(System.Windows.Input.Key.F11,0);WaitFor(()=>false,120);
+            Check.Expect(view.Full && view.Original==raw && view.Find.Text=="shortcut","fullscreen preserves content and search");
+            view.HandleKey(System.Windows.Input.Key.F11,0);view.Find.Clear();
+            view.Fold(false);
+            Check.Expect(!view.Full && !view.Folds.AllFoldings.Any(f=>f.IsFolded),"restore and expand all");
+            view.View(2);Check.Expect(view.Editor.Text==raw,"compact");
+            view.View(0);Check.Expect(!view.Editor.IsReadOnly && view.Editor.Text==raw,"edit original");
+            view.Editor.Text="{\n\"x\": 1,}";view.View(1);
+            Check.Expect(view.Mode==0 && view.Editor.Text.Contains("1,}"),"invalid JSON remains editable");
+            Shot("json-error");
+            string data="{\"code\":200,\"data\":{\"items\":[{\"id\":1,\"name\":\"闪启\",\"tags\":[\"快捷工具\",\"本地应用\"],\"settings\":{\"theme\":\"light\",\"enabled\":true}},{\"id\":2,\"name\":\"示例\"}]},\"more\":\"{\\\"a\\\":1}\"}";
+            view.Load("");view.LoadLatest(active=>System.Threading.Tasks.Task.FromResult(data));
+            Check.Expect(view.Original==data && view.Editor.Text.Contains("items"),"automatically load a clipboard JSON");
+            view.PathInput.Text="data.items[0]";WaitFor(()=>view.Editor.Text.Contains("tags") && !view.Editor.Text.Contains("code"),1500);
+            Check.Expect(JsonLayout.Format(view.Editor.Text,0)==JsonLayout.Extract(data,"data.items.0") && view.Folds.AllFoldings.Count()==3,"path switches to selected subtree with folds");
+            Shot("json-path");
+            view.PathInput.Text="data.items.1.name";view.View(1);
+            Check.Expect(view.Editor.Text=="\"示例\"" && view.Original==data,"select a string by dot path");
+            view.PathInput.Text="data.items.9";view.View(1);
+            Check.Expect(view.Editor.Text=="" && view.Original==data,"missing path cannot copy stale result");
+            view.PathInput.Clear();view.View(2);Check.Expect(view.Editor.Text==data,"reset path preserves JSON string field");
+            view.Load(Check.Log);view.PathInput.Text="body";
+            WaitFor(()=>view.Editor.Text.Contains("成功"),1500);
+            Check.Expect(view.Editor.Text.Contains("成功") && view.Folds.AllFoldings.Count()==1 && view.Original==Check.Log,"path automatically formats embedded object");
+            view.PathInput.Text="body.message";view.View(1);
+            Check.Expect(view.Editor.Text=="\"成功\"","read embedded message");
+            view.PathInput.Clear();view.View(3);
+            Check.Expect(view.Folds.AllFoldings.Count()==2 && view.Editor.Text.Contains("成功"),"expanded log with nested folds");
+            WaitFor(()=>false,100);Shot("json-body");
+            view.View(2);Check.Expect(view.Editor.Text==Check.Log,"compact restores encoded values");
+            view.View(0);Check.Expect(view.Editor.Text==Check.Log,"original unchanged after expansion");
+            view.Load("");
+            var later=new System.Threading.Tasks.TaskCompletionSource<string>();
+            view.LoadLatest(active=>later.Task);view.Load(raw);later.SetResult(data);
+            WaitFor(()=>false,100);
+            Check.Expect(view.Original==raw,"late clipboard read does not overwrite user input");
+            view.Load("["+string.Join(",",Enumerable.Repeat(raw,250))+"]");
+            WaitFor(()=>view.Mode==1,5000);
+            Check.Expect(view.Mode==1 && view.Folds.AllFoldings.Count()==1251,"large JSON folding");
+            view.Find.Text="JSON 格式化";view.Step(-1);
+            Check.Expect(view.Editor.SelectedText=="JSON 格式化" && view.Editor.SelectionStart>view.Editor.Text.Length/2,"search last nested match");
+            Navigate(-1);Check.Expect(Height==120 && Width==792 && Content==surface,"restore compact launcher");
         }
         TextBox TranslationBox(bool readOnly) {
             return body.Children.OfType<Border>().Select(b=>b.Child).OfType<TextBox>().Single(f=>f.IsReadOnly==readOnly);

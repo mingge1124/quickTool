@@ -20,9 +20,9 @@ namespace FlashKit {
             Add(body,Field(box,width,height),x,y).Padding=new Thickness(11,10,9,10);
             return box;
         }
-        void TextWorkbench(bool json,string seed) {
+        void CodecWorkbench(string seed) {
             Foot("复制结果",false,"Ctrl + Enter");
-            int spaces=2,revision=0;
+            int revision=0;
             var controls=Add(body,new Canvas{Width=700,Height=39},24,14);
             var src=Editor(24,92,337,209,false);
             var dst=Editor(385,92,339,209,true);
@@ -30,7 +30,7 @@ namespace FlashKit {
             Add(body,Icon("close","清空原文",()=>{src.Clear();src.Focus();},28),332,57);
             Add(body,Text("结果",14,Muted,true),388,62);
             Add(body,Icon("copy","复制结果",()=>Copy(dst.Text),28),695,57);
-            var helper=Add(body,Text(json?"粘贴或输入 JSON":"输入要转换的文本",15,"#8896AC"),39,104);
+            var helper=Add(body,Text("输入要转换的文本",15,"#8896AC"),39,104);
             helper.IsHitTestVisible=false;
             var state=Add(body,Text("",13,Muted),26,319);state.Width=545;
             Action update=async ()=>{
@@ -39,12 +39,12 @@ namespace FlashKit {
                 helper.Visibility=text==""?Visibility.Visible:Visibility.Hidden;
                 dst.Clear();state.Foreground=B(Muted);
                 if(text==""){
-                    state.Text=json?"自动校验语法，保留数字精度和属性顺序。":"仅在本机处理，文本编码使用 UTF-8。";return;
+                    state.Text="仅在本机处理，文本编码使用 UTF-8。";return;
                 }
-                int style=spaces,mode=codecMode;bool reverse=decode;
+                int mode=codecMode;bool reverse=decode;
                 state.Text="正在转换…";
                 try {
-                    Func<string> work=()=>json?JsonLayout.Format(text,style):Codecs.ConvertText(text,mode,reverse);
+                    Func<string> work=()=>Codecs.ConvertText(text,mode,reverse);
                     string result;
                     if(text.Length>8192){
                         await Task.Delay(160);
@@ -54,7 +54,7 @@ namespace FlashKit {
                     }else result=work();
                     if(result.Length>3000000) throw new FormatException("结果过长，请分段处理");
                     dst.Text=result;
-                    state.Text=(json?"JSON 校验通过":Codecs.Labels[mode]+(reverse?" 解码":" 编码"))+
+                    state.Text=(Codecs.Labels[mode]+(reverse?" 解码":" 编码"))+
                         "    ·    "+text.Length+" → "+result.Length+" 个字符";
                 }catch(Exception ex){
                     if(id!=revision)return;
@@ -64,26 +64,18 @@ namespace FlashKit {
             Action draw=null;
             draw=()=>{
                 controls.Children.Clear();
-                if(json) {
-                    int col=0;
-                    foreach(int value in new[]{2,4,0}){
-                        int n=value;
-                        Add(controls,Btn(n==0?"压缩":n+" 空格缩进",()=>{spaces=n;draw();},107,spaces==n),col++*116,0);
-                    }
-                    Add(controls,Btn("用结果替换原文",()=>{if(dst.Text!=""){src.Text=dst.Text;src.Focus();}},145),555,0);
-                }else{
-                    for(int i=0;i<Codecs.Labels.Length;i++){
-                        int n=i;
-                        Add(controls,Btn(Codecs.Labels[n],()=>{codecMode=n;draw();},88,codecMode==n),n*95,0);
-                    }
-                    Add(controls,Btn("编码",()=>{decode=false;draw();},85,!decode),469,0);
-                    Add(controls,Btn("解码",()=>{decode=true;draw();},85,decode),560,0);
-                    Add(controls,Icon("swap","将结果放入原文并反向转换",()=>{
-                        string before=dst.Text;
-                        if(before==""){Toast("请先输入有效的原文");return;}
-                        decode=!decode;src.Text=before;draw();
-                    }),665,2);
+
+                for(int i=0;i<Codecs.Labels.Length;i++){
+                    int n=i;
+                    Add(controls,Btn(Codecs.Labels[n],()=>{codecMode=n;draw();},88,codecMode==n),n*95,0);
                 }
+                Add(controls,Btn("编码",()=>{decode=false;draw();},85,!decode),469,0);
+                Add(controls,Btn("解码",()=>{decode=true;draw();},85,decode),560,0);
+                Add(controls,Icon("swap","将结果放入原文并反向转换",()=>{
+                    string before=dst.Text;
+                    if(before==""){Toast("请先输入有效的原文");return;}
+                    decode=!decode;src.Text=before;draw();
+                }),665,2);
                 update();src.Focus();
             };
             src.Text=seed;src.CaretIndex=seed.Length;

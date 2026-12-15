@@ -26,6 +26,7 @@ namespace FlashKit {
         [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h,int id,uint modifiers,uint code);
         [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h,int id);
         [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr handle);
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
         readonly string[] hotNames={"Alt + Space","Ctrl + Alt + Space","Alt + Q","Ctrl + Shift + Space","Ctrl + Alt + Q"};
         readonly uint[] mods={1,3,1,6,3},keys={32,32,81,32,81};
@@ -60,6 +61,7 @@ namespace FlashKit {
         CancellationTokenSource online;
         string issue="";
         [STAThread] static void Main(string[] args) {
+            EditorDependency.Register();
             bool owner;
             using(var mutex=new Mutex(true,@"Local\FlashKit.Desktop.3",out owner))
             using(var ev=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\FlashKit.Show.3")) {
@@ -67,6 +69,18 @@ namespace FlashKit {
                 var app=new Application();
                 app.ShutdownMode=ShutdownMode.OnMainWindowClose;
                 var w=new Shell(ev,false);
+                if(args.Length==1 && args[0]=="--json" && Console.IsInputRedirected) {
+                    using(var reader=new StreamReader(Console.OpenStandardInput(),new System.Text.UTF8Encoding(false),true)) {
+                        string source=reader.ReadToEnd();
+                        w.Loaded+=delegate {
+                            if(source==null)return;
+                            w.Navigate(6,source);
+                            if(Console.IsOutputRedirected && w.jsonView.Original==source)
+                                Console.WriteLine(w.jsonView.Original.Length);
+                            source=null;
+                        };
+                    }
+                }
                 app.Run(w);
             }
         }
@@ -137,19 +151,36 @@ namespace FlashKit {
             if(hot>=0)UnregisterHotKey(handle,100+hot);
             hot=i; if(tray!=null)tray.Text="闪启  "+Shortcuts;return true;
         }
-        void Toggle(){if(IsVisible && IsActive)Conceal();else Wake();}
+        void Toggle(){if(IsVisible && GetForegroundWindow()==handle)Conceal();else Wake();}
         IntPtr WndProc(IntPtr h,int msg,IntPtr w,IntPtr l,ref bool handled) {
             if(msg==0x312 && w.ToInt32()==100+hot) {
                 Toggle();handled=true;
             }
             return IntPtr.Zero;
         }
-        void Wake() {
+        int wakeId;
+        async void Wake() {
+            int id=++wakeId;
+            IntPtr previous=GetForegroundWindow();
             if(!IsVisible)Show();
-            Activate();SetForegroundWindow(handle);clock.Start();
-            if(query!=null && query.IsVisible){query.Focus();query.SelectAll();}
+            clock.Start();
+            // The second Alt-up can still be closing another window's menu. WPF
+            // can report IsActive even while that window owns keyboard input.
+            for(int attempt=0;GetForegroundWindow()!=handle && attempt<4;attempt++){
+                if(attempt>0)await System.Threading.Tasks.Task.Delay(15*attempt);
+                if(id!=wakeId || exiting || !IsVisible)return;
+                IntPtr current=GetForegroundWindow();
+                if(current==handle)break;
+                if(current!=IntPtr.Zero && current!=previous)return;
+                SetForegroundWindow(handle);
+            }
+            if(GetForegroundWindow()!=handle)return;
+            if(jsonView!=null)jsonView.FocusEditor();
+            else if(query!=null && query.IsVisible && !query.IsKeyboardFocused){
+                Keyboard.Focus(query);query.SelectAll();
+            }
         }
-        void Conceal(){Hide();clock.Stop();Navigate(-1);}
+        void Conceal(){wakeId++;Hide();clock.Stop();Navigate(-1);}
         void Quit(){exiting=true;Close();}
         void SavePref(){try{Storage.Save("settings.json",pref);}catch{Toast("设置未能保存，请检查文件权限");}}
         void Toast(string s) {
@@ -174,6 +205,10 @@ namespace FlashKit {
         }
         void HandleKey(object sender,KeyEventArgs e) {
             Key k=e.Key==Key.System?e.SystemKey:e.Key;
+            if(jsonView!=null && !(Keyboard.Modifiers==ModifierKeys.Alt && k>=Key.D1 && k<=Key.D9)){
+                if(jsonView.HandleKey(k,Keyboard.Modifiers))e.Handled=true;
+                return;
+            }
             if(k==Key.Escape) {
                 if(back!=null) back();
                 else if(page!=-1) Navigate(-1);
@@ -204,11 +239,13 @@ namespace FlashKit {
             Height=frame.Height+ShadowSpace;
         }
         void Navigate(int dest,string seed="") {
+            if(jsonView!=null)LeaveJson();
             CancelFiles();
             if(dest!=5)fileScope="";
             CancelTranslation();translationDelay=null;
             tick=enter=back=null;move=null;
             page=dest;choice=0;overview=false;frame.Children.Clear();
+            if(dest==6){OpenJson(seed);return;}
             var head=Add(frame,new Canvas{Width=748,Height=76,Background=Brushes.Transparent});
             head.MouseLeftButtonDown+=(o,e)=>{if(e.OriginalSource==head && e.LeftButton==MouseButtonState.Pressed) DragMove();};
             if(dest<0) {
@@ -284,8 +321,7 @@ namespace FlashKit {
                 case 3:Calc();break;
                 case 4:Translate(seed);break;
                 case 5:FileSearch(query.Text.Trim());break;
-                case 6:TextWorkbench(true,seed);break;
-                case 7:TextWorkbench(false,seed);break;
+                case 7:CodecWorkbench(seed);break;
                 case 8:Uuids(seed);break;
                 case SettingsPage:Settings();break;
             }
