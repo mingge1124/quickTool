@@ -14,7 +14,7 @@ using System.Web.Script.Serialization;
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 [assembly: System.Reflection.AssemblyTitle("闪启")]
 [assembly: System.Reflection.AssemblyProduct("FlashKit")]
-[assembly: System.Reflection.AssemblyVersion("1.2.3.0")]
+[assembly: System.Reflection.AssemblyVersion("1.3.1.0")]
 
 namespace FlashKit {
     static class EditorDependency {
@@ -197,7 +197,7 @@ namespace FlashKit {
         static readonly HttpClient Http=new HttpClient {Timeout=TimeSpan.FromSeconds(12)};
         static readonly DateTimeOffset[] pauseUntil=new DateTimeOffset[2];
         static Translator(){
-            Http.DefaultRequestHeaders.UserAgent.ParseAdd("FlashKit/1.2.3 (Windows NT 10.0; Win64; x64)");
+            Http.DefaultRequestHeaders.UserAgent.ParseAdd("FlashKit/1.3.1 (Windows NT 10.0; Win64; x64)");
         }
         internal sealed class Limited : Exception {
             public Limited(bool google):base((google?"Google":"MyMemory")+" 暂时限制了请求。"){}

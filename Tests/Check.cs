@@ -176,7 +176,8 @@ namespace FlashKit {
         }
         void VerifyNewPanels() {
             Navigate(-1);ToggleOverview();move(-1);Shot("overview");
-            Check.Expect(choice==8 && Height==532,"all nine tools reachable");
+            Check.Expect(choice==9 && Height==532,"all ten tools reachable");
+            VerifyHosts();
             Navigate(-1);
             string pasted="{\n  \"a\": [1, 2]\n}";
             var paste=new DataObjectPastingEventArgs(new DataObject(DataFormats.UnicodeText,pasted),false,DataFormats.UnicodeText);
@@ -216,6 +217,103 @@ namespace FlashKit {
             Navigate(-1,"f FlashKit.exe");
             WaitFor(()=>fileSearch==null,18000);
             Check.Expect(body.Children.OfType<TextBlock>().Any(t=>t.Text.Contains(" 项") && !t.Text.StartsWith("0 ")),"default scope finds workspace binary");
+        }
+        System.Windows.Controls.Primitives.ButtonBase HostsButton(DependencyObject parent,string title){
+            var button=parent as System.Windows.Controls.Primitives.ButtonBase;
+            if(button!=null && System.Windows.Automation.AutomationProperties.GetName(button)==title)return button;
+            for(int i=0;i<VisualTreeHelper.GetChildrenCount(parent);i++){
+                var result=HostsButton(VisualTreeHelper.GetChild(parent,i),title);
+                if(result!=null)return result;
+            }
+            return null;
+        }
+        void HostsClick(string title){
+            UpdateLayout();
+            var button=HostsButton(frame,title);
+            if(button==null)throw new Exception("Missing button "+title);
+            button.GetType().GetMethod("OnClick",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance).Invoke(button,null);
+        }
+        void VerifyHosts(){
+            string file=Path.Combine(Storage.Root,"hosts.test");
+            const string original="# 原有配置\n127.0.0.1 localhost\n::1 localhost";
+            const string dev="127.0.0.1   api.example.test\n127.0.0.1   web.example.test\n::1         web.example.test\n#127.0.0.1   admin.example.test  # 备用";
+            const string staging="192.0.2.10  api.example.test\n192.0.2.11  web.example.test";
+            var fixture=new HostProfile{Name="开发",Text=dev};
+            foreach(string sample in new[]{"",original,"# base\r\n",original+"\n"}){
+                var enc=new UTF8Encoding(true);
+                var bytes=enc.GetPreamble().Concat(enc.GetBytes(sample)).ToArray();
+                var doc=new HostsDocument(bytes);
+                var enabled=new HostsDocument(doc.Render(fixture));
+                Check.Expect(enabled.ActiveId==fixture.Id && enabled.Render(null).SequenceEqual(bytes),"hosts BOM, line endings, exact disable");
+            }
+            foreach(string invalid in new[]{"127.1 short","127.0.0.1 https://invalid.test","127.0.0.1 localhost","::1 duplicate.test\n::2 DUPLICATE.test","0.0.0.0","1.2.3.4 bad:123","invalid.host"," # >>> FlashKit Hosts invalid"}){
+                try{HostsDocument.Validate(invalid,original);throw new Exception("accepted invalid host");}catch(FormatException){}
+            }
+            Check.Expect(true,"hosts conflict, address, domain and reserved marker validation");
+            string mixed="# 仅说明\r\n  #   192.0.2.2\tabc.test alias.test # comment\n\t::1 abc.test\r\n# invalid";
+            var mixedDoc=new HostsDocument(Encoding.UTF8.GetBytes(mixed));
+            var mappings=HostsDocument.Mappings(mixedDoc.SystemText).ToList();
+            Check.Expect(mappings.Count==2 && !mappings[0].Enabled && mappings[1].Enabled &&
+                Encoding.UTF8.GetString(mixedDoc.Toggle(mappings[0],false))==mixed.Replace("#   192","   192"),"ignore comments, retain aliases, spacing and mixed line endings");
+            var middle=new HostsDocument(Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(mixedDoc.Render(fixture))+"127.0.0.1 extra.test\n"));
+            Check.Expect(Encoding.UTF8.GetString(middle.Toggle(HostsDocument.Mappings(middle.SystemText).Last(),false)).EndsWith("#127.0.0.1 extra.test\n"),"toggle system row following managed block");
+            try{
+                File.WriteAllText(file,original,new UTF8Encoding(false));
+                var before=File.ReadAllBytes(file);
+                Navigate(-1,"host");enter();
+                Check.Expect(page==HostsPage && hosts!=null && !hosts.Dirty && File.ReadAllBytes(file).SequenceEqual(before),"hosts search opens read-only snapshot");
+                WaitFor(()=>false,100);Shot("hosts-empty");
+                HostsClick("关闭 127.0.0.1 localhost");
+                Check.Expect(File.ReadAllText(file)==original.Replace("127.0.0.1","#127.0.0.1"),"one click disables only the selected system line");
+                HostsClick("开启 127.0.0.1 localhost");
+                Check.Expect(File.ReadAllBytes(file).SequenceEqual(before),"one click restores the original line");
+                HostsClick("::1 localhost");
+                Check.Expect(hosts.Editor.SelectedText=="::1 localhost","click domain to select original line");
+                HostsClick("返回列表");
+                HostsClick("编辑原文");
+                hosts.Editor.AppendText("\r\n#192.0.2.2 localhost");
+                HostsClick("保存系统 Hosts");
+                HostsClick("开启 192.0.2.2 localhost");
+                var refused=(System.Windows.Controls.Primitives.ToggleButton)HostsButton(body,"开启 192.0.2.2 localhost");
+                Check.Expect(refused.IsChecked==false && File.ReadAllText(file).EndsWith("#192.0.2.2 localhost"),"failed switch keeps both UI and hosts unchanged");
+                HostsClick("还原备份");
+                HostsClick("＋ 新建");hosts.Name.Text="开发环境";hosts.Editor.Text=dev;HostsClick("仅保存");
+                Check.Expect(!hosts.Dirty && File.ReadAllBytes(file).SequenceEqual(before),"save profile without system changes");
+                HostsClick("关闭 127.0.0.1 api.example.test");
+                Check.Expect(hosts.Editor.Text.StartsWith("#127") && File.ReadAllBytes(file).SequenceEqual(before),"inactive switch changes only local profile");
+                HostsClick("开启 127.0.0.1 api.example.test");
+                HostsClick("＋ 新建");hosts.Name.Text="测试环境";hosts.Editor.Text=staging;HostsClick("保存并启用");
+                Check.Expect(File.ReadAllText(file).Contains("192.0.2.10") && File.ReadAllBytes(HostsFile.Backup).SequenceEqual(before),"hosts enable and backup");
+                HostsClick("启用 开发环境");
+                var live=File.ReadAllText(file);
+                Check.Expect(live.Contains("api.example.test") && !live.Contains("192.0.2.10") && live.StartsWith(original),"one-click exclusive hosts switch");
+                WaitFor(()=>false,100);Shot("hosts");
+                HostsClick("关闭 127.0.0.1 api.example.test");
+                HostsClick("关闭 127.0.0.1 web.example.test");
+                HostsClick("关闭 ::1 web.example.test");
+                Check.Expect(new HostsDocument(File.ReadAllBytes(file)).ActiveText.Split('\n').All(x=>x.StartsWith("#")),"last active mapping can be disabled");
+                HostsClick("开启 ::1 web.example.test");
+                Check.Expect(File.ReadAllText(file).Contains("\n::1 ") && File.ReadAllText(file).Contains("#127.0.0.1   api"),"active row toggles persist");
+                Navigate(-1);Navigate(HostsPage);
+                Check.Expect(hosts.Name.Text=="开发环境","active profile survives reopen");
+                HostsClick("停用当前环境");
+                Check.Expect(File.ReadAllBytes(file).SequenceEqual(before),"restore exact system file after disable");
+                HostsClick("系统 Hosts");HostsClick("编辑原文");hosts.Editor.AppendText("\r\n127.0.0.1   local.example.test");
+                HostsClick("保存系统 Hosts");
+                Check.Expect(File.ReadAllText(file).Contains("local.example.test"),"edit native hosts");
+                HostsClick("还原备份");
+                Check.Expect(File.ReadAllBytes(file).SequenceEqual(before) && File.ReadAllText(HostsFile.Backup).Contains("local.example.test"),"restore previous hosts and retain undo backup");
+                File.AppendAllText(file,"\n# external");
+                HostsClick("启用 测试环境");
+                Check.Expect(File.ReadAllText(file).EndsWith("# external") && !File.ReadAllText(file).Contains("192.0.2.10"),"refuse stale hosts write");
+                HostsClick("＋ 新建");hosts.Name.Text="未写入";hosts.Editor.Text=dev;
+                HostsClick("保存并启用");
+                Check.Expect(hosts.Dirty && Storage.Load<List<HostProfile>>("hosts.json").Count==2,"failed activation retains edits without changing saved environments");
+                hosts.Editor.Clear();hosts.Name.Clear();
+                Navigate(-1);
+            }finally{
+                foreach(string f in new[]{file,HostsFile.Backup,Path.Combine(Storage.Root,"hosts.json")})if(File.Exists(f))File.Delete(f);
+            }
         }
         void VerifyJsonPanel() {
             string raw="{\"name\":\"闪启\",\"settings\":{\"theme\":\"light\",\"enabled\":true},\"tools\":[{\"name\":\"时间戳转换\",\"shortcut\":\"Alt + 1\"},{\"name\":\"JSON 格式化\",\"shortcut\":\"Alt + 7\"}],\"message\":\"braces } [ in a string\",\"count\":2}";

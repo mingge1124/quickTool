@@ -15,14 +15,14 @@ namespace FlashKit {
             var preview=Add(body,new Canvas{Width=401,Height=320},323,20);
             for(int n=0;n<names.Length;n++) {
                 int i=n;bool active=choice==i;
-                var row=new Canvas{Width=262,Height=35};
-                Add(row,Tile(i,26),10,4);
-                Add(row,Text(names[i],15,active?Blue:Ink,true),48,6);
-                var keys=Add(row,Stack(true),193,6);
-                Add(keys,Keycap("Alt"));Add(keys,Keycap((i+1).ToString()),4);
+                var row=new Canvas{Width=262,Height=32};
+                Add(row,Tile(i,25),10,3);
+                Add(row,Text(names[i],15,active?Blue:Ink,true),48,5);
+                var keys=Add(row,Stack(true),193,5);
+                Add(keys,Keycap("Alt"));Add(keys,Keycap(((i+1)%10).ToString()),4);
                 var btn=Click(row,()=>Navigate(i),active?Mist:"Transparent",active?"#E3EBFF":Snow,names[i]);
                 btn.GotKeyboardFocus+=delegate{choice=i;Preview(preview);};
-                Add(left,btn,16,9+i*38);
+                Add(left,btn,16,6+i*35);
             }
             Preview(preview);
             move=d=>{choice=(choice+d+names.Length)%names.Length;Redraw();query.Focus();};
@@ -64,6 +64,7 @@ namespace FlashKit {
             if(tool==6){title="格式化与校验 JSON";tip="F11 全屏查看，Ctrl + F 搜索字段或值";}
             if(tool==7){title="文本编解码";tip="Base64、URL、Unicode 和 HTML 实体";}
             if(tool==8){title="生成 UUID v4";tip="输入 uuid 回车复制，或选择批量生成";}
+            if(tool==HostsPage){title="管理本机 Hosts";tip="按环境保存域名映射，一键切换或停用";}
             Add(p,Tile(tool,62),170,41);
             var heading=Add(p,Text(title,21,Ink,true),0,124);heading.Width=401;heading.TextAlignment=TextAlignment.Center;
             var sub=Add(p,Text(tip,14,Muted),0,167);sub.Width=401;sub.TextAlignment=TextAlignment.Center;

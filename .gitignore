@@ -4,4 +4,6 @@ Tests/*.ok
 FlashKit-Windows.zip
 accounts.dat
 settings.json
+hosts.json
+hosts.previous
 *.tmp
