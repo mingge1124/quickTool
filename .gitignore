@@ -1,0 +1,7 @@
+Tests/*.exe
+Tests/*.png
+Tests/*.ok
+FlashKit-Windows.zip
+accounts.dat
+settings.json
+*.tmp

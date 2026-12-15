@@ -1,0 +1,237 @@
+using System;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Threading;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Windows.Threading;
+
+namespace FlashKit {
+    class Check {
+        public static void Expect(bool pass,string label) {
+            if(!pass)throw new Exception(label);
+            Console.WriteLine("OK "+label);
+        }
+        [STAThread] static int Main(){
+            Storage.Root=Path.Combine(Path.GetTempPath(),"FlashKitTests-"+Guid.NewGuid().ToString("N"));
+            try {
+                VerifyTaps();
+                VerifyLocalTools();
+                DateTimeOffset dt;
+                Expect(TimeTool.Read("1700000000000",0,false,out dt) && dt.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss")=="2023-11-14 22:13:20","epoch milliseconds");
+                Expect(TimeTool.Read("1970-01-01 08:00:00 +08:00",0,false,out dt) && TimeTool.Seconds(dt)==0,"specified zone");
+                Expect(TimeTool.Read("-1",2,false,out dt) && TimeTool.Seconds(dt)==-1 && TimeTool.Millis(dt)==-1,"pre-epoch");
+                Expect(!TimeTool.Read("999999999999999999",0,false,out dt),"range");
+                Expect(MathTool.Eval("2^3^2 - sqrt(144) + 5 × 10%")=="500.5","arithmetic");
+                Expect(MathTool.Eval("cos(0) + 2(3+4) + 0.1+0.2")=="15.3","functions");
+                Expect(MathTool.Eval("-2^2")=="-4","negative exponent precedence");
+                string echo=@"{""responseStatus"":200,""responseData"":{""translatedText"":""sample""},""matches"":[
+                    {""segment"":""sample code"",""target"":""zh-CN"",""translation"":""示例代码""},
+                    {""segment"":""sample"",""target"":""ja"",""translation"":""見本""},
+                    {""segment"":""sample"",""target"":""zh-CN"",""translation"":""样本""}]}";
+                Expect(Translator.ReadMemory(echo,"sample","zh-CN")=="样本","exact source and target candidate");
+                Expect(Translator.ReadMemory(echo,"sample","ko")=="sample","no unrelated substitution");
+                Expect(Translator.GoogleWeb("a & b","auto","zh-CN").Contains("a%20%26%20b"),"escaped web link");
+                try {Translator.GoogleWeb("otpauth://totp/Example","auto","zh-CN");throw new Exception("sensitive URL");} catch(FormatException){}
+                try { MathTool.Eval("1/0");throw new Exception("division"); }catch(FormatException){}
+                var t=Token.Parse("test","GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ");
+                t.Digits=8;
+                Expect(t.Code(59)=="94287082" && t.Code(1111111109)=="07081804" && t.Code(20000000000L)=="65353130","RFC 6238 SHA1");
+                var u=Token.Parse("","otpauth://totp/Test%3Aalice?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZA&algorithm=SHA256&digits=8");
+                Expect(u.Name=="Test:alice" && u.Code(59)=="46119246","otpauth URI SHA256");
+                Storage.Save("mock.dat",new[]{t},true);
+                Storage.Save("mock.dat",new[]{u},true);
+                Expect(!Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(Storage.Root,"mock.dat"))).Contains(u.Secret) && Storage.Load<List<Token>>("mock.dat",true)[0].Code(59)=="46119246","DPAPI save/reload");
+                var app=new Application();var w=new Shell(null,true);w.ShowActivated=false;w.Left=-10000;w.Top=-10000;w.WindowStartupLocation=WindowStartupLocation.Manual;w.Show();w.Verify();w.Close();
+                return 0;
+            }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
+            finally {string file=Path.Combine(Storage.Root,"mock.dat");if(File.Exists(file))File.Delete(file);if(Directory.Exists(Storage.Root) && !Directory.EnumerateFileSystemEntries(Storage.Root).Any())Directory.Delete(Storage.Root);}
+        }
+        static void VerifyLocalTools() {
+            string json="{\"id\":12345678901234567890123456789,\"id\":-4.32E+010,\"data\":[true,null,{},\"\\u4F60\\\" \"]}";
+            Expect(JsonLayout.Format(JsonLayout.Format(json,2),0)==json,"preserve precision, duplicate properties and escapes");
+            foreach(var invalid in new[]{"[1,]","{\"a\": 01}","false true","{foo:1}","[\"\\x30\"]","[1e]","{","[1 2]"}) {
+                try{JsonLayout.Format(invalid,2);throw new Exception("accepted bad JSON "+invalid);}
+                catch(FormatException e){if(!e.Message.Contains("行"))throw;}
+            }
+            Expect(true,"JSON errors with location");
+            const string test="闪启🌟 / & + \"' <> = 42\n\\u1234";
+            for(int i=0;i<4;i++)Expect(Codecs.ConvertText(Codecs.ConvertText(test,i,false),i,true)==test,Codecs.Labels[i]+" UTF-8 round trip");
+            Expect(Codecs.ConvertText("a+b %",1,false)=="a%2Bb%20%25","URL component escaping");
+            try{Codecs.ConvertText("%%%!",0,true);throw new Exception("invalid Base64");}catch(FormatException){}
+        }
+        static void VerifyTaps() {
+            var taps=new AltTaps();
+            Func<uint,uint,bool> tap=(a,b)=>{taps.Accept(true,false,false,a);return taps.Accept(true,true,false,b);};
+            Expect(!tap(10,80) && tap(220,300),"double Alt");
+            Expect(!tap(500,550) && !tap(1050,1120),"slow taps ignored");
+            taps.Reset();
+            taps.Accept(true,false,false,1500);taps.Accept(true,false,false,1900);
+            Expect(!taps.Accept(true,true,false,2000) && !tap(2100,2150),"held Alt does not count");
+            taps.Accept(true,false,false,2200);taps.Accept(false,false,false,2210);
+            Expect(!taps.Accept(true,true,false,2250) && !tap(2300,2400),"Alt+Tab and Alt+number cancel the pair");
+            taps.Accept(true,false,true,2450);
+            Expect(!taps.Accept(true,true,true,2500) && !tap(2600,2650),"Ctrl+Alt ignored");
+        }
+    }
+    partial class Shell {
+        void Shot(string name) {
+            UpdateLayout();
+            var bmp=new RenderTargetBitmap((int)Width,(int)Height,96,96,PixelFormats.Pbgra32);
+            bmp.Render(this);
+            var enc=new PngBitmapEncoder();enc.Frames.Add(BitmapFrame.Create(bmp));
+            using(var stream=File.Create("Tests/"+name+".png"))enc.Save(stream);
+        }
+        public void Verify() {
+            SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher));
+            Check.Expect(doubleAlt.Start(),"Windows double Alt registration");
+            apps=Discover(new List<string>());
+            Check.Expect(apps.Count>5 && OrderedApps("jsb").Any(a=>a.Name=="记事本"),"indexed "+apps.Count+" applications");
+            Navigate(-1);Shot("home");
+            Check.Expect(Height==120 && !body.IsVisible && !footer.IsVisible && tick==null,"idle window is just the search bar");
+            double anchor=Top;
+            ToggleOverview();move(2);Shot("preview");
+            Check.Expect(Height==532 && choice==2 && body.IsVisible,"explicit tool overview");
+            query.Text="fy hello";Shot("one");
+            Check.Expect(!overview && Height<532 && Height>120,"result area adjusts to number of matches");
+            query.Clear();Shot("cleared");
+            Check.Expect(Height==120 && Top==anchor && !body.IsVisible,"clearing returns to same compact position");
+            Navigate(-1,"3 * (7 + 2)");Shot("result");
+            Navigate(0,"1700000000000");Shot("time");
+            Navigate(1);Shot("add");
+            tokens.Add(Token.Parse("Test · Demo","JBSWY3DPEHPK3PXP"));Navigate(1);Shot("otp");
+            Navigate(2);Shot("apps");
+            Navigate(3,"(128 + 16) × 25%");Shot("calc");
+            Navigate(4,"hello world");Shot("translate");Navigate(SettingsPage);Shot("settings");
+            VerifyNewPanels();
+            hot=-1;
+            Check.Expect(Bind(0) || Bind(1) || Bind(2) || Bind(3),"registered hotkey "+HotName);
+            Navigate(-1);
+            query.Text="otpauth://totp/Test?secret=JBSWY3DPEHPK3PXP";
+            Check.Expect(page==1 && query.Text=="" && !query.IsVisible,"private import from search");
+            Navigate(-1);
+            query.Text="fy hello";enter();
+            Check.Expect(page==4 && online==null && translationDelay.IsEnabled,"search opens scheduled translation");
+            WaitFor(()=>!translationDelay.IsEnabled && online==null,15500);
+            Check.Expect(TranslationBox(true).Text.Contains("你好"),"live automatic hello -> "+TranslationBox(true).Text);
+            Shot("automatic");
+            VerifyDebounce();
+            VerifyTranslation();
+            Navigate(-1);Shot("home");
+            string probe=Path.GetFullPath("Tests/Probe.exe");
+            Launch(new ProgramItem("Probe",probe));
+            for(int i=0;i<50 && !File.Exists(probe+".ok");i++)Thread.Sleep(50);
+            Check.Expect(!IsVisible && Height==120 && File.Exists(probe+".ok"),"application launch and compact on hide");
+            File.Delete(probe+".ok");
+            File.Delete(Path.Combine(Storage.Root,"settings.json"));
+            UnregisterHotKey(handle,100+hot);
+        }
+        void VerifyNewPanels() {
+            Navigate(-1);ToggleOverview();move(-1);Shot("overview");
+            Check.Expect(choice==8 && Height==532,"all nine tools reachable");
+            Navigate(-1);
+            string pasted="{\n  \"a\": [1, 2]\n}";
+            var paste=new DataObjectPastingEventArgs(new DataObject(DataFormats.UnicodeText,pasted),false,DataFormats.UnicodeText);
+            query.RaiseEvent(paste);
+            Check.Expect(page==6 && paste.CommandCancelled && JsonLayout.Format(TranslationBox(true).Text,0)=="{\"a\":[1,2]}","multiline JSON paste from home");
+            Navigate(-1,"json {\"name\":\"闪启\",\"items\":[1,2,3],\"ok\":true}");enter();
+            Check.Expect(page==6 && TranslationBox(true).Text.Contains(Environment.NewLine),"JSON command auto formats");
+            Shot("json");
+            TranslationBox(false).Text="{\n\"x\": 1,}";
+            Check.Expect(TranslationBox(true).Text=="" && body.Children.OfType<TextBlock>().Any(t=>t.Text.Contains("第 2 行")),"JSON inline error");
+            Navigate(-1,"base64 你好，闪启！");enter();
+            Check.Expect(page==7 && TranslationBox(true).Text==Convert.ToBase64String(Encoding.UTF8.GetBytes("你好，闪启！")),"codecs panel");
+            Shot("codecs");
+            Navigate(-1,"uuid 10");enter();
+            var ids=TranslationBox(true).Text.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries);
+            Check.Expect(page==8 && ids.Length==10 && ids.Distinct().Count()==10 && ids.All(id=>Guid.Parse(id).ToString()==id && id[14]=='4'),"batch UUID v4");
+            Shot("uuid");
+            Navigate(5);Shot("file-empty");
+            string root=Path.Combine(Storage.Root,"sample");
+            string sub=Path.Combine(root,"子目录");
+            Directory.CreateDirectory(sub);
+            string first=Path.Combine(root,"年报 2026.txt"),second=Path.Combine(sub,"年报 2025.txt");
+            try {
+                File.WriteAllText(first,"");File.WriteAllText(second,"");
+                var hits=new List<FileHit>();
+                FileFinder.Find(".TXT",root,items=>hits.AddRange(items),CancellationToken.None);
+                Check.Expect(hits.Count==2 && hits.Any(hit=>hit.FullName==second),"case insensitive extension and nested files");
+                hits.Clear();
+                FileFinder.Find("子目录",root,items=>hits.AddRange(items),CancellationToken.None);
+                Check.Expect(hits.Count==1 && hits[0].Folder,"folder search");
+                Navigate(-1);fileScope=root;
+                query.Text="f ignore";query.Text="f 年报";
+                WaitFor(()=>fileSearch==null,5000);
+                Shot("file-results");
+                Check.Expect(page==-1 && body.Children.OfType<TextBlock>().Any(t=>t.Text=="2 项"),"inline search and stale cancellation · "+query.Text+" "+string.Join(",",body.Children.OfType<TextBlock>().Select(t=>t.Text)));
+                query.Clear();
+                Check.Expect(Height==120 && fileSearch==null,"file search collapses to single bar");
+            }finally{
+                File.Delete(first);File.Delete(second);Directory.Delete(sub);Directory.Delete(root);
+            }
+            Navigate(-1,"f FlashKit.exe");
+            WaitFor(()=>fileSearch==null,18000);
+            Check.Expect(body.Children.OfType<TextBlock>().Any(t=>t.Text.Contains(" 项") && !t.Text.StartsWith("0 ")),"default scope finds workspace binary");
+        }
+        TextBox TranslationBox(bool readOnly) {
+            return body.Children.OfType<Border>().Select(b=>b.Child).OfType<TextBox>().Single(f=>f.IsReadOnly==readOnly);
+        }
+        static void WaitFor(Func<bool> done,int timeout) {
+            var wait=new DispatcherFrame();
+            var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(15)};
+            var deadline=DateTime.UtcNow.AddMilliseconds(timeout);
+            timer.Tick+=delegate{if(done() || DateTime.UtcNow>deadline)wait.Continue=false;};
+            timer.Start();Dispatcher.PushFrame(wait);timer.Stop();
+        }
+        void VerifyDebounce() {
+            var sent=new List<string>();
+            var old=new System.Threading.Tasks.TaskCompletionSource<string>();
+            requestTranslation=(text,from,to,g,ct)=>{
+                sent.Add(text);
+                return text=="old"?old.Task:System.Threading.Tasks.Task.FromResult("translated "+text);
+            };
+            Navigate(4);
+            var src=TranslationBox(false);var dst=TranslationBox(true);
+            src.Text="t";WaitFor(()=>false,220);src.Text="te";WaitFor(()=>false,175);
+            src.Text="test";WaitFor(()=>false,250);
+            Check.Expect(sent.Count==0,"typing restarts delay");
+            WaitFor(()=>sent.Count>0,900);
+            Check.Expect(sent.SequenceEqual(new[]{"test"}) && dst.Text=="translated test","one request after pause");
+            src.Text="manual";enter();WaitFor(()=>false,610);
+            Check.Expect(sent.Count==2 && sent.Last()=="manual","immediate action cancels scheduled request");
+            src.Text="old";enter();src.Text="new";enter();old.SetResult("outdated");WaitFor(()=>false,80);
+            Check.Expect(dst.Text=="translated new","stale result ignored");
+            src.Text="discard";src.Clear();WaitFor(()=>false,600);
+            Check.Expect(sent.Count==4 && dst.Text=="","clearing cancels delay");
+            src.Text="leave";Navigate(-1);query.Text="local search";WaitFor(()=>false,620);
+            Check.Expect(sent.Count==4 && translationDelay==null,"leaving cancels delay and home stays local");
+            requestTranslation=Translator.Translate;
+        }
+        void VerifyTranslation() {
+            pref.Google=true;
+            Translator.Pause(true,DateTimeOffset.UtcNow.AddMinutes(1));
+            Navigate(4,"test");enter();
+            var retry=body.Children.OfType<StackPanel>().Single(p=>p.IsVisible);
+            var btn=retry.Children.OfType<Button>().First();
+            Check.Expect(pref.Google && online==null && System.Windows.Automation.AutomationProperties.GetName(btn)=="改用 MyMemory 翻译","rate limit offers opt-in retry");
+            Shot("limited");
+            btn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var wait=new DispatcherFrame();
+            var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(30)};
+            var deadline=DateTime.UtcNow.AddSeconds(16);
+            timer.Tick+=delegate{if(online==null || DateTime.UtcNow>deadline) wait.Continue=false;};
+            timer.Start();Dispatcher.PushFrame(wait);timer.Stop();
+            var fields=body.Children.OfType<Border>().Select(b=>b.Child).OfType<TextBox>().ToList();
+            var src=fields.Single(f=>!f.IsReadOnly);
+            var dst=fields.Single(f=>f.IsReadOnly);
+            Shot("translated");
+            Check.Expect(!pref.Google && src.Text=="test" && dst.Text=="测试","live translation recovery test -> "+dst.Text);
+            enter();src.Text="edited";
+            Check.Expect(online==null && dst.Text=="" && !retry.IsVisible,"edit cancels pending translation and clears old result");
+        }
+    }
+}
