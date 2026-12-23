@@ -133,8 +133,22 @@ namespace FlashKit {
         public void Verify() {
             SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher));
             Check.Expect(doubleAlt.Start(),"Windows double Alt registration");
+            Check.Expect(OrderedApps("环境变量").First().SystemTool,"system tools available before discovery");
             apps=Discover(new List<string>());
             Check.Expect(apps.Count>5 && OrderedApps("jsb").Any(a=>a.Name=="记事本"),"indexed "+apps.Count+" applications");
+            foreach(var term in new[]{"环境变量","编辑系统环境变量","系统环境变量","用户环境变量","hjbl","ENV","path","environment variables"}){
+                var hit=OrderedApps(term).First();
+                Check.Expect(hit.SystemTool && hit.Name.StartsWith("环境变量"),"resolve "+term);
+            }
+            Check.Expect(OrderedApps("控制面板").First().Name=="控制面板" &&
+                OrderedApps("devmgmt.msc").First().Name=="设备管理器" &&
+                OrderedApps("网络连接").First().Name=="网络连接","native Windows tools");
+            Check.Expect(!OrderedApps("env & example").Any(a=>a.SystemTool),"no arbitrary command arguments");
+            Navigate(-1,"环境变量");Shot("system-search");
+            var results=body.Children.OfType<Canvas>().Single().Children.OfType<Button>().Select(b=>System.Windows.Automation.AutomationProperties.GetName(b)).ToList();
+            Check.Expect(results[0].StartsWith("环境变量") && results.Last().StartsWith("翻译"),"environment settings precede translation");
+            Navigate(2,"env");Shot("system-apps");
+            Check.Expect(HostsButton(body,"环境变量")!=null,"environment settings available in app launcher");
             Navigate(-1);Shot("home");
             Check.Expect(Height==120 && !body.IsVisible && !footer.IsVisible && tick==null,"idle window is just the search bar");
             double anchor=Top;

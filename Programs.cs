@@ -16,6 +16,13 @@ using Microsoft.Win32;
 namespace FlashKit {
     class ProgramItem {
         public string Name,Path,Keys;
+        public readonly string Arguments;
+        public readonly string[] SystemAliases;
+        public bool SystemTool {get{return SystemAliases!=null;}}
+        public ProgramItem(string name,string path,string[] aliases,string arguments=null):this(name,path) {
+            SystemAliases=aliases;
+            Arguments=arguments;
+        }
         public ProgramItem(string name,string path,string extra="") {
             Name=name;Path=path;
             string initials=Regex.Replace(name,@"(?<=[a-z])(?=[A-Z])"," ");
@@ -37,6 +44,39 @@ namespace FlashKit {
     }
     partial class Shell {
         List<ProgramItem> apps=new List<ProgramItem>();
+        // These entries are available even before the asynchronous shortcut scan completes.
+        static readonly List<ProgramItem> systemTools=WindowsTools();
+        static List<ProgramItem> WindowsTools() {
+            string sys=Environment.SystemDirectory;
+            var tools=new List<ProgramItem>();
+            string panel=Path.Combine(sys,"sysdm.cpl"),runner=Path.Combine(sys,"rundll32.exe");
+            if(File.Exists(panel) && File.Exists(runner))
+                tools.Add(new ProgramItem("环境变量",runner,
+                    new[]{"环境","系统环境变量","用户环境变量","编辑系统环境变量","编辑环境变量","环境变量设置","hjbl","huanjingbianliang","env","path","environmentvariables"},
+                    "\""+panel+"\",EditEnvironmentVariables"));
+            else if(File.Exists(Path.Combine(sys,"SystemPropertiesAdvanced.exe")))
+                tools.Add(new ProgramItem("环境变量（高级系统设置）",Path.Combine(sys,"SystemPropertiesAdvanced.exe"),
+                    new[]{"环境变量","系统环境变量","用户环境变量","env","hjbl","path"}));
+            Action<string,string,string> add=(name,file,aliases)=>{
+                string path=Path.Combine(sys,file);
+                if(File.Exists(path))tools.Add(new ProgramItem(name,path,(aliases+" "+file.ToLowerInvariant()).Split(' ')));
+            };
+            add("控制面板","control.exe","control controlpanel kzmb");
+            add("高级系统设置","SystemPropertiesAdvanced.exe","系统属性 高级系统属性 sysdm.cpl systempropertiesadvanced");
+            add("设备管理器","devmgmt.msc","设备管理 devmgmt devicemanager sbglq");
+            add("服务","services.msc","系统服务 服务管理 services fw");
+            add("网络连接","ncpa.cpl","网络适配器 网卡 网络设置 ncpa wllj");
+            add("程序和功能","appwiz.cpl","卸载程序 卸载软件 添加或删除程序 appwiz");
+            add("电源选项","powercfg.cpl","电源管理 电源设置 powercfg");
+            add("磁盘管理","diskmgmt.msc","磁盘分区 diskmgmt cpgl");
+            add("计算机管理","compmgmt.msc","compmgmt jsjgl");
+            add("事件查看器","eventvwr.msc","系统日志 事件日志 eventvwr");
+            add("任务计划程序","taskschd.msc","计划任务 任务计划 taskschd");
+            add("系统配置","msconfig.exe","msconfig");
+            add("Windows 功能","optionalfeatures.exe","启用或关闭windows功能 optionalfeatures");
+            add("Windows 版本","winver.exe","系统版本 winver");
+            return tools;
+        }
         Dictionary<string,ImageSource> iconCache=new Dictionary<string,ImageSource>();
         [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
         struct FileInfoIcon {
@@ -48,6 +88,7 @@ namespace FlashKit {
         static extern IntPtr SHGetFileInfo(string file,uint attr,out FileInfoIcon info,uint size,uint flags);
         [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr icon);
         FrameworkElement AppImage(ProgramItem app,double size) {
+            if(app.SystemTool)return Glyph("settings",Blue,size);
             ImageSource image;
             if(!iconCache.TryGetValue(app.Path,out image)) {
                 FileInfoIcon f=new FileInfoIcon();
@@ -100,6 +141,8 @@ namespace FlashKit {
                         list.Add(new ProgramItem(name,@"shell:AppsFolder\"+id));
                 }
             }catch{} // Start menu shortcuts remain available without AppsFolder.
+            var builtIns=new HashSet<string>(systemTools.Select(t=>t.Name),StringComparer.OrdinalIgnoreCase);
+            list.RemoveAll(a=>builtIns.Contains(a.Name) && !user.Contains(a.Path));
             return list;
         }
         int refreshId;
@@ -115,9 +158,11 @@ namespace FlashKit {
         IEnumerable<ProgramItem> OrderedApps(string text) {
             string key=text.ToLowerInvariant().Replace(" ","");
             var common=new[]{"文件资源管理器","Google Chrome","微信","飞书","Microsoft Edge","记事本","企业微信","Visual Studio Code","WPS Office","画图","任务管理器"};
-            return apps.Where(a=>a.Keys.Contains(key)).OrderBy(a=>{
+            return systemTools.Concat(apps).Where(a=>a.Keys.Contains(key) ||
+                (a.SystemTool && a.SystemAliases.Any(alias=>alias.Contains(key)))).OrderBy(a=>{
                 int last=pref.Recent.IndexOf(a.Path),rank=Array.IndexOf(common,a.Name);
                 if(key!="" && a.Name.Equals(text,StringComparison.OrdinalIgnoreCase))return -200;
+                if(key!="" && a.SystemTool && a.SystemAliases.Contains(key))return -180;
                 if(last>=0)return last-100;
                 if(pref.Paths.Contains(a.Path))return -60;
                 return (a.Keys.StartsWith(key)?0:100)+(rank>=0?rank:20);
@@ -128,7 +173,7 @@ namespace FlashKit {
                 if(a.Path.StartsWith("shell:"))Process.Start(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),a.Path);
                 else {
                     if(!File.Exists(a.Path))throw new FileNotFoundException();
-                    Process.Start(new ProcessStartInfo(a.Path){UseShellExecute=true,WorkingDirectory=Path.GetDirectoryName(a.Path)});
+                    Process.Start(new ProcessStartInfo(a.Path,a.Arguments??""){UseShellExecute=true,WorkingDirectory=Path.GetDirectoryName(a.Path)});
                 }
                 pref.Recent.Remove(a.Path);pref.Recent.Insert(0,a.Path);pref.Recent=pref.Recent.Take(24).ToList();SavePref();
                 Conceal();
@@ -148,7 +193,7 @@ namespace FlashKit {
                 if(!pref.Paths.Contains(dlg.FileName))pref.Paths.Add(dlg.FileName);
                 SavePref();query.Clear();RefreshApps();Toast("已添加应用");
             },112,true),605,11);
-            ListMatches(matches.Select(a=>new MatchItem{Program=a,Name=a.Name,Info=pref.Paths.Contains(a.Path)?"手动添加":"打开",Run=()=>Launch(a)}).ToList(),64,280);
+            ListMatches(matches.Select(a=>new MatchItem{Program=a,Name=a.Name,Info=a.SystemTool?"系统工具":pref.Paths.Contains(a.Path)?"手动添加":"打开",Run=()=>Launch(a)}).ToList(),64,280);
         }
         void ManagePaths() {
             body.Children.Clear();enter=null;move=null;back=()=>Navigate(2);

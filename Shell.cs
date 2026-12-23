@@ -62,14 +62,28 @@ namespace FlashKit {
         string issue="";
         [STAThread] static void Main(string[] args) {
             if(args.Length>0 && args[0]=="--write-hosts"){Environment.ExitCode=HostsFile.WriteElevated(args);return;}
+            bool background=args.Length==1 && args[0]=="--background";
             EditorDependency.Register();
             bool owner;
             using(var mutex=new Mutex(true,@"Local\FlashKit.Desktop.3",out owner))
             using(var ev=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\FlashKit.Show.3")) {
-                if(!owner){ev.Set();return;}
+                if(!owner){if(!background)ev.Set();return;}
                 var app=new Application();
                 app.ShutdownMode=ShutdownMode.OnMainWindowClose;
                 var w=new Shell(ev,false);
+                if(background){
+                    // Complete the first layout before the hotkey needs to activate the search field.
+                    w.ShowActivated=false;
+                    w.Opacity=0;
+                    w.IsHitTestVisible=false;
+                    RoutedEventHandler ready=null;
+                    ready=delegate{
+                        w.Loaded-=ready;
+                        w.Hide();w.clock.Stop();
+                        w.Opacity=1;w.IsHitTestVisible=true;w.ShowActivated=true;
+                    };
+                    w.Loaded+=ready;
+                }
                 if(args.Length==1 && args[0]=="--json" && Console.IsInputRedirected) {
                     using(var reader=new StreamReader(Console.OpenStandardInput(),new System.Text.UTF8Encoding(false),true)) {
                         string source=reader.ReadToEnd();

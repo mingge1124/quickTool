@@ -151,7 +151,11 @@ namespace FlashKit {
             string src=explicitTranslate?s.Substring(s.IndexOfAny(new[]{' ','\t'})+1).Trim():s;
             var translation=new MatchItem{Tool=4,Name="翻译「"+src+"」",Info="在线翻译",Run=()=>Navigate(4,src)};
             if(explicitTranslate)hits.Insert(0,translation);
-            foreach(var a in OrderedApps(s)) hits.Add(new MatchItem{Program=a,Name=a.Name,Info="应用",Run=()=>Launch(a)});
+            foreach(var a in OrderedApps(s)){
+                var result=new MatchItem{Program=a,Name=a.Name,Info=a.SystemTool?"系统工具":"应用",Run=()=>Launch(a)};
+                if(!explicitTranslate && a.SystemTool && a.SystemAliases.Contains(lower))hits.Insert(0,result);
+                else hits.Add(result);
+            }
             if(!explicitTranslate)hits.Add(translation);
             ShowHits(hits);
         }
