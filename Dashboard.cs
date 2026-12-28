@@ -15,14 +15,14 @@ namespace FlashKit {
             var preview=Add(body,new Canvas{Width=401,Height=320},323,20);
             for(int n=0;n<names.Length;n++) {
                 int i=n;bool active=choice==i;
-                var row=new Canvas{Width=262,Height=32};
-                Add(row,Tile(i,25),10,3);
-                Add(row,Text(names[i],15,active?Blue:Ink,true),48,5);
-                var keys=Add(row,Stack(true),193,5);
-                Add(keys,Keycap("Alt"));Add(keys,Keycap(((i+1)%10).ToString()),4);
+                var row=new Canvas{Width=262,Height=30};
+                Add(row,Tile(i,24),10,3);
+                Add(row,Text(names[i],15,active?Blue:Ink,true),48,4);
+                var keys=Add(row,Stack(true),193,4);
+                Add(keys,Keycap("Alt"));Add(keys,Keycap(i==ParamsPage?"U":((i+1)%10).ToString()),4);
                 var btn=Click(row,()=>Navigate(i),active?Mist:"Transparent",active?"#E3EBFF":Snow,names[i]);
                 btn.GotKeyboardFocus+=delegate{choice=i;Preview(preview);};
-                Add(left,btn,16,6+i*35);
+                Add(left,btn,16,5+i*32);
             }
             Preview(preview);
             move=d=>{choice=(choice+d+names.Length)%names.Length;Redraw();query.Focus();};
@@ -65,6 +65,7 @@ namespace FlashKit {
             if(tool==7){title="文本编解码";tip="Base64、URL、Unicode 和 HTML 实体";}
             if(tool==8){title="生成 UUID v4";tip="输入 uuid 回车复制，或选择批量生成";}
             if(tool==HostsPage){title="管理本机 Hosts";tip="按环境保存域名映射，一键切换或停用";}
+            if(tool==ParamsPage){title="解析 URL 参数";tip="粘贴链接或参数串，逐项查看和复制";}
             Add(p,Tile(tool,62),170,41);
             var heading=Add(p,Text(title,21,Ink,true),0,124);heading.Width=401;heading.TextAlignment=TextAlignment.Center;
             var sub=Add(p,Text(tip,14,Muted),0,167);sub.Width=401;sub.TextAlignment=TextAlignment.Center;
@@ -86,15 +87,16 @@ namespace FlashKit {
             public ProgramItem Program;
             public Action Run;
         }
-        void PasteJson(object sender,DataObjectPastingEventArgs e) {
+        void PasteHome(object sender,DataObjectPastingEventArgs e) {
             if(!e.DataObject.GetDataPresent(DataFormats.UnicodeText))return;
             var box=(TextBox)sender;
             string prefix=box.Text.Remove(box.SelectionStart,box.SelectionLength).Trim();
-            if(prefix!="" && !prefix.Equals("json",StringComparison.OrdinalIgnoreCase))return;
             string raw=(e.DataObject.GetData(DataFormats.UnicodeText) as string??"").Trim();
-            if(!JsonPayload.LooksLike(raw))return;
-            e.CancelCommand();
-            Navigate(6,raw);
+            if((prefix=="" || prefix.Equals("json",StringComparison.OrdinalIgnoreCase)) && JsonPayload.LooksLike(raw)){
+                e.CancelCommand();Navigate(6,raw);
+            }else if((prefix=="" || ParameterCommand(prefix)) && UrlParameters.Recognize(raw,false)){
+                e.CancelCommand();Navigate(ParamsPage,raw);
+            }
         }
         void ShowHits(List<MatchItem> items) {
             int rows=Math.Min(items.Count,6);
@@ -106,6 +108,11 @@ namespace FlashKit {
             string s=query.Text.Trim(), lower=s.ToLowerInvariant();
             var command=Regex.Match(s,@"^(\S+)(?:\s+(.*))?$",RegexOptions.Singleline);
             string verb=command.Groups[1].Value.ToLowerInvariant(),arg=command.Groups[2].Value;
+            if(ParameterCommand(verb) || UrlParameters.Recognize(s,false)){
+                string source=ParameterCommand(verb)?arg:s;
+                hits.Add(new MatchItem{Tool=ParamsPage,Name="URL 参数解析",Info="本地解析",Run=()=>Navigate(ParamsPage,source)});
+                ShowHits(hits);return;
+            }
             if(new[]{"f","file","find","文件","文件搜索"}.Contains(verb)){
                 if(arg!=""){SetPanelSize(FullBody);FileSearch(arg);return;}
                 hits.Add(new MatchItem{Tool=5,Name=names[5],Info="输入 f 文件名",Run=()=>Navigate(5)});

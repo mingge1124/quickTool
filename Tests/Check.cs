@@ -53,6 +53,7 @@ namespace FlashKit {
             finally {string file=Path.Combine(Storage.Root,"mock.dat");if(File.Exists(file))File.Delete(file);if(Directory.Exists(Storage.Root) && !Directory.EnumerateFileSystemEntries(Storage.Root).Any())Directory.Delete(Storage.Root);}
         }
         static void VerifyLocalTools() {
+            VerifyParameterParsing();
             VerifyJsonPath();
             VerifyJsonStrings();
             string json="{\"id\":12345678901234567890123456789,\"id\":-4.32E+010,\"data\":[true,null,{},\"\\u4F60\\\" \"]}";
@@ -89,6 +90,27 @@ namespace FlashKit {
                 Quote(Body).Replace(@"\\u",@"\\\u").Replace("\\\"","\\\\\"")+"\\\n}";
             Expect(JsonClipboard.Valid(marked) && JsonLayout.Extract(marked,"body.message")=="\"成功\"" &&
                 JsonLayout.Extract(marked,"url")=="\"https://example.invalid\"","chat-escaped log with line continuations");
+        }
+        static void VerifyParameterParsing(){
+            string input="https://example.test/items?%E5%90%8D=%E9%97%AA%E5%90%AF&tag=a+b&tag=a%2Bb&sig=a=b==&empty=&flag&next=https%3A%2F%2Fexample.test%2F%3Fa%3D1%26b%3D2#ignored";
+            var rows=UrlParameters.Parse(input,true);
+            Expect(rows.Count==7 && rows[0].Key=="名" && rows[0].Value=="闪启","URL query decodes UTF-8 keys and values");
+            Expect(rows[1].Value=="a b" && rows[2].Value=="a+b" && rows[2].Key=="tag" && rows[3].Value=="a=b==","duplicate keys, plus and extra equals");
+            Expect(rows[4].HasEquals && rows[4].Value=="" && !rows[5].HasEquals && rows[6].Value=="https://example.test/?a=1&b=2","empty values, bare flags and nested URL");
+            Expect(UrlParameters.Parse(input,false)[1].Value=="a+b" && UrlParameters.Parse("a=raw?x=1&b=2",true)[0].Value=="raw?x=1","raw mode preserves query value delimiters");
+            Expect(UrlParameters.Parse("https://example.test/#/home?tab=first",true).Single().Value=="first" &&
+                UrlParameters.Parse("https://example.test/#anchor",true).Count==0,"hash router and ordinary fragment");
+            Expect(UrlParameters.Format(UrlParameters.Parse("?q=x%26y&amp;flag&x=&x=001",true))==
+                string.Join(Environment.NewLine,new[]{"q=x&y","flag","x=","x=001"}),"copy all retains order and duplicates");
+            var odd=UrlParameters.Parse("bad=%GG&name=%25E6&empty=%00",true);
+            Expect(odd[0].DecodeFailed && odd[0].Value=="%GG" && odd[1].Value=="%E6" && odd[2].DecodeFailed,"invalid escaping safe, decode once");
+            Expect(UrlParameters.Recognize(input,true) && UrlParameters.Recognize("id=123&name=test",true) &&
+                UrlParameters.Recognize("?id=1",true) && UrlParameters.Recognize("id=1",false),"URL and raw parameter detection");
+            Expect(UrlParameters.Recognize("data=hello==",false) && !UrlParameters.Recognize("1+1=",false) &&
+                !UrlParameters.Recognize("aGVsbG8gd29ybGQ=",false),"separate parameter values from arithmetic and padded Base64");
+            foreach(string unrelated in new[]{"ordinary words","abc=1","https://example.test","{\"url\":\"https://example.test/?x=2&y=3\"}","otpauth://totp/Demo?secret=demo&issuer=test","fy https://example.test?a=b&x=y"}){
+                Expect(!UrlParameters.Recognize(unrelated,true),"ignore unrelated clipboard input");
+            }
         }
         static void VerifyJsonPath() {
             const string sample="{\"data\":{\"records\":[{\"id\":90071992547409931234,\"value\":null},{\"id\":2,\"value\":true}],\"a.b\":\"中文\",\"\\u0061bc\":\"123\"},\"data2\":0}";
@@ -190,7 +212,8 @@ namespace FlashKit {
         }
         void VerifyNewPanels() {
             Navigate(-1);ToggleOverview();move(-1);Shot("overview");
-            Check.Expect(choice==9 && Height==532,"all ten tools reachable");
+            Check.Expect(choice==ParamsPage && Height==532,"all eleven tools reachable");
+            VerifyParameterPanel();
             VerifyHosts();
             Navigate(-1);
             string pasted="{\n  \"a\": [1, 2]\n}";
@@ -231,6 +254,35 @@ namespace FlashKit {
             Navigate(-1,"f FlashKit.exe");
             WaitFor(()=>fileSearch==null,18000);
             Check.Expect(body.Children.OfType<TextBlock>().Any(t=>t.Text.Contains(" 项") && !t.Text.StartsWith("0 ")),"default scope finds workspace binary");
+        }
+        void VerifyParameterPanel(){
+            const string sample="https://example.test/search?keyword=%E9%97%AA%E5%90%AF&start_date=2026-01-01&end_date=2026-01-31&region=east&tag=desktop&tag=windows&limit=50&page=1";
+            Navigate(-1);
+            PreviewParameters(1,()=>"plain text");
+            Check.Expect(Height==120 && parameterList==null,"unrelated clipboard stays compact");
+            PreviewParameters(2,()=>sample);
+            WaitFor(()=>false,100);Shot("parameters-preview");
+            Check.Expect(page==-1 && parameterList.Items.Count==8 && query.Text=="" &&
+                ((UrlParameter)parameterList.SelectedItem).Value=="闪启","clipboard automatically previews URL pairs");
+            move(1);HostsClick("原始值");
+            Check.Expect(parameterList.SelectedIndex==1 && ((UrlParameter)parameterList.Items[0]).Value=="%E9%97%AA%E5%90%AF","view encoded parameters");
+            HostsClick("收起参数");
+            PreviewParameters(2,()=>{throw new Exception("already shown");});
+            Check.Expect(Height==120 && parameterList==null,"dismissed preview stays compact");
+            PreviewParameters(3,()=>"id=1&mode=two");
+            query.Text="uuid";query.Clear();
+            Check.Expect(Height==120 && parameterList==null,"typing replaces preview");
+            string param="category=desktop&path="+new string('x',125)+"&sort=desc&limit=20&offset=0";
+            var paste=new DataObjectPastingEventArgs(new DataObject(DataFormats.UnicodeText,param),false,DataFormats.UnicodeText);
+            query.RaiseEvent(paste);
+            Check.Expect(page==ParamsPage && paste.CommandCancelled && parameterList.Items.Count==5,"home paste opens raw parameters");
+            WaitFor(()=>false,80);Shot("parameters-long");
+            Navigate(-1,"params "+sample);enter();WaitFor(()=>false,100);Shot("parameters");
+            Check.Expect(page==ParamsPage && parameterList.Items.Count==8 && query.Text==sample,"parameter command opens local tool");
+            query.Text="https://example.test";
+            Check.Expect(parameterList==null,"link without query clears old result");
+            Navigate(-1,"url a b");enter();
+            Check.Expect(page==7,"existing URL codec command remains available");
         }
         System.Windows.Controls.Primitives.ButtonBase HostsButton(DependencyObject parent,string title){
             var button=parent as System.Windows.Controls.Primitives.ButtonBase;

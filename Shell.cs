@@ -19,6 +19,7 @@ namespace FlashKit {
         public int Shortcut;
         public bool Google;
         public bool DoubleAltEnabled=true;
+        public bool PreviewUrlParameters=true;
         public List<string> Paths=new List<string>();
         public List<string> Recent=new List<string>();
     }
@@ -30,9 +31,9 @@ namespace FlashKit {
         [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
         readonly string[] hotNames={"Alt + Space","Ctrl + Alt + Space","Alt + Q","Ctrl + Shift + Space","Ctrl + Alt + Q"};
         readonly uint[] mods={1,3,1,6,3},keys={32,32,81,32,81};
-        const int HostsPage=9,SettingsPage=10;
-        readonly string[] names={"时间戳转换","谷歌验证器","应用启动","计算器","翻译","文件搜索","JSON 格式化","编解码","UUID 生成","Hosts 管理"};
-        readonly string[] aliases={"时间戳转换 日期 sjc shijian riqi time unix timestamp","谷歌验证器 动态验证码 yzm yzq google authenticator otp totp 2fa","应用启动 软件快速打开 启动器 app open rj yy qd","计算器 计算 calc jsq jisuan math","翻译 中英 translate fy fanyi","文件搜索 文件夹 查找 wjss file find","json 格式化 压缩 校验 gsh","编解码 编码 解码 base64 url unicode html codec bjm","uuid guid 生成 随机标识符","hosts 管理 hosts管理 域名 映射 环境切换"};
+        const int HostsPage=9,ParamsPage=10,SettingsPage=11;
+        readonly string[] names={"时间戳转换","谷歌验证器","应用启动","计算器","翻译","文件搜索","JSON 格式化","编解码","UUID 生成","Hosts 管理","URL 参数"};
+        readonly string[] aliases={"时间戳转换 日期 sjc shijian riqi time unix timestamp","谷歌验证器 动态验证码 yzm yzq google authenticator otp totp 2fa","应用启动 软件快速打开 启动器 app open rj yy qd","计算器 计算 calc jsq jisuan math","翻译 中英 translate fy fanyi","文件搜索 文件夹 查找 wjss file find","json 格式化 压缩 校验 gsh","编解码 编码 解码 base64 url unicode html codec bjm","uuid guid 生成 随机标识符","hosts 管理 hosts管理 域名 映射 环境切换","url参数 链接参数 参数解析 链接解析 查询参数 网址参数 url解析 params querystring csjx"};
         Preferences pref=new Preferences();
         Forms.NotifyIcon tray;
         IntPtr handle;
@@ -190,6 +191,8 @@ namespace FlashKit {
                 SetForegroundWindow(handle);
             }
             if(GetForegroundWindow()!=handle)return;
+            if(page==-1 && !overview && query!=null && query.Text=="" && pref.PreviewUrlParameters && !testing)
+                PreviewParameters(GetClipboardSequenceNumber(),ReadParameterClipboard);
             if(jsonView!=null)jsonView.FocusEditor();
             else if(query!=null && query.IsVisible && !query.IsKeyboardFocused){
                 Keyboard.Focus(query);query.SelectAll();
@@ -220,6 +223,10 @@ namespace FlashKit {
         }
         void HandleKey(object sender,KeyEventArgs e) {
             Key k=e.Key==Key.System?e.SystemKey:e.Key;
+            if(Keyboard.Modifiers==ModifierKeys.Alt && k==Key.U){Navigate(ParamsPage);e.Handled=true;return;}
+            if(parameterList!=null && k==Key.Enter && Keyboard.Modifiers==ModifierKeys.Control){
+                CopyAllParameters();e.Handled=true;return;
+            }
             if(Keyboard.Modifiers==ModifierKeys.Alt && k>=Key.D0 && k<=Key.D9){
                 Navigate(k==Key.D0?HostsPage:k-Key.D1);e.Handled=true;return;
             }
@@ -229,11 +236,12 @@ namespace FlashKit {
                 return;
             }
             if(k==Key.Escape) {
-                if(back!=null) back();
+                if(parameterPreview!=null){parameterPreview=null;Redraw();query.Focus();}
+                else if(back!=null) back();
                 else if(page!=-1) Navigate(-1);
                 else if(overview)ToggleOverview();
                 else if(query.Text!="")query.Clear();else Conceal();
-            } else if(page==-1 && !overview && k==Key.Down && string.IsNullOrWhiteSpace(query.Text)) ToggleOverview();
+            } else if(page==-1 && !overview && parameterPreview==null && k==Key.Down && string.IsNullOrWhiteSpace(query.Text)) ToggleOverview();
             else if((k==Key.Down || k==Key.Up) && move!=null && !(e.OriginalSource is ComboBox)) move(k==Key.Down?1:-1);
             else if(k==Key.Enter && enter!=null && !(e.OriginalSource is Button) && !(e.OriginalSource is ComboBox) &&
                 !(e.OriginalSource is TextBox && ((TextBox)e.OriginalSource).AcceptsReturn && Keyboard.Modifiers!=ModifierKeys.Control)) enter();
@@ -242,6 +250,7 @@ namespace FlashKit {
             e.Handled=true;
         }
         void ToggleOverview() {
+            parameterPreview=null;
             if(!string.IsNullOrWhiteSpace(query.Text))query.Clear();
             overview=!overview;choice=0;Redraw();query.Focus();
         }
@@ -258,6 +267,11 @@ namespace FlashKit {
         }
         void Navigate(int dest,string seed="") {
             if(hosts!=null && !hosts.CanLeave())return;
+            parameterPreview=null;parameterList=null;decodeParameters=true;
+            if(dest==ParamsPage && seed=="" && !testing){
+                string clipboard=ReadParameterClipboard();
+                if(UrlParameters.Recognize(clipboard,false))seed=clipboard.Trim();
+            }
             hosts=null;
             if(jsonView!=null)LeaveJson();
             CancelFiles();
@@ -269,7 +283,7 @@ namespace FlashKit {
             var head=Add(frame,new Canvas{Width=748,Height=76,Background=Brushes.Transparent});
             head.MouseLeftButtonDown+=(o,e)=>{if(e.OriginalSource==head && e.LeftButton==MouseButtonState.Pressed) DragMove();};
             if(dest<0) {
-                var logo=Click(Tile(10,34),ToggleOverview,"Transparent",Snow,"显示或收起全部工具");
+                var logo=Click(Tile(11,34),ToggleOverview,"Transparent",Snow,"显示或收起全部工具");
                 logo.Width=logo.Height=44;
                 Add(head,logo,15,16);
             }
@@ -283,8 +297,12 @@ namespace FlashKit {
             hint=Add(input,Text(dest<0?"搜索工具、应用或输入算式…":dest==0?"输入时间戳或日期时间":dest==1?"搜索账户":dest==2?"搜索应用或输入名称缩写":dest==3?"输入算式，如 (32 + 8) × 5":dest==5?"输入文件名、文件夹名或扩展名":"",dest<0?21:17,"#8994A8"));
             hint.Margin=new Thickness(3,0,0,0);
             query=Add(input,Input(dest<0?21:18)); query.Text=dest<4 || dest==5?seed:"";query.MaxLength=4096;
-            if(dest>=4 && dest!=5)input.Visibility=Visibility.Collapsed;
-            if(dest<0)DataObject.AddPastingHandler(query,PasteJson);
+            if(dest==ParamsPage){
+                hint.Text="粘贴链接或参数串，如 a=1&b=2";
+                query.MaxLength=UrlParameters.MaxLength;query.Text=seed;
+                DataObject.AddPastingHandler(query,PasteParameters);
+            }else if(dest>=4 && dest!=5)input.Visibility=Visibility.Collapsed;
+            if(dest<0)DataObject.AddPastingHandler(query,PasteHome);
             query.TextChanged+=delegate{
                 if(page==-1 && query.Text.TrimStart().StartsWith("otpauth://",StringComparison.OrdinalIgnoreCase)){
                     string uri=query.Text.Trim();
@@ -303,11 +321,11 @@ namespace FlashKit {
             footLine=Add(frame,new Border{Width=748,Height=1,Background=B(Line)},0,437);
             note=Add(frame,Box(10,"#F0222D48"),0,382);note.Padding=new Thickness(18,10,18,10);note.Visibility=Visibility.Collapsed;
             Redraw(seed);
-            if(query.IsVisible){query.Focus();query.CaretIndex=query.Text.Length;}
+            if(query.IsVisible){query.Focus();query.CaretIndex=dest==ParamsPage?0:query.Text.Length;}
         }
         void Foot(string action,bool arrows=false,string key="↵") {
             footer.Children.Clear();
-            Add(footer,Tile(10,23),23,13);
+            Add(footer,Tile(11,23),23,13);
             Add(footer,Text("闪启",14,Ink,true),54,14);
             Add(footer,new Border{Width=1,Height=14,Background=B("#D9DFEA")},98,18);
             Add(footer,Text(Shortcuts,13,Muted),114,15);
@@ -321,11 +339,15 @@ namespace FlashKit {
             CancelFiles();
             note.Visibility=Visibility.Collapsed;
             hint.Visibility=query.Text==""?Visibility.Visible:Visibility.Hidden;
-            clear.Visibility=query.Text!="" && (page<4 || page==5)?Visibility.Visible:Visibility.Hidden;
+            clear.Visibility=query.Text!="" && (page<4 || page==5 || page==ParamsPage)?Visibility.Visible:Visibility.Hidden;
+            parameterList=null;
             tick=enter=null;move=null;body.Children.Clear();
             if(page==-1) {
                 if(!string.IsNullOrWhiteSpace(query.Text)) {
+                    parameterPreview=null;
                     overview=false;Search();
+                } else if(parameterPreview!=null) {
+                    ShowParameters(parameterPreview);
                 } else if(overview) {
                     SetPanelSize(FullBody);Home();
                 } else {
@@ -344,6 +366,7 @@ namespace FlashKit {
                 case 7:CodecWorkbench(seed);break;
                 case 8:Uuids(seed);break;
                 case HostsPage:hosts=new HostsPanel(this);break;
+                case ParamsPage:ShowParameters(query.Text);break;
                 case SettingsPage:Settings();break;
             }
         }
@@ -368,8 +391,11 @@ namespace FlashKit {
             };
             Add(body,Text("连续轻按两次 Alt 唤起或隐藏闪启，原组合键仍可使用。",14,Muted),152,122);
             Add(body,new Border{Width=688,Height=1,Background=B(Line)},30,165);
-            Add(body,Text("数据与隐私",17,Ink,true),30,188);
-            Add(body,Text("账户密钥由 Windows 当前用户加密保存。应用使用记录和设置仅存于本机。\n翻译页停顿 0.5 秒后会自动发送原文至所选服务。请勿输入密码、密钥或敏感内容。",14,Muted),30,225);
+            Add(body,Text("数据与隐私",17,Ink,true),30,176);
+            var preview=Add(body,new CheckBox{Content="唤起时自动展开剪贴板里的链接参数",FontSize=14,Foreground=B(Ink),
+                IsChecked=pref.PreviewUrlParameters,VerticalContentAlignment=VerticalAlignment.Center},31,209);
+            preview.Click+=delegate{pref.PreviewUrlParameters=preview.IsChecked==true;SavePref();};
+            Add(body,Text("账户密钥由 Windows 当前用户加密保存。应用使用记录和设置仅存于本机。\n翻译页停顿 0.5 秒后会自动发送原文至所选服务。请勿输入密码、密钥或敏感内容。",14,Muted),30,241);
             Add(body,Btn("清空应用使用记录",()=>{pref.Recent.Clear();SavePref();Toast("已清空应用使用记录");},165),30,298);
             Add(body,Btn("退出闪启",Quit,105),613,298);
         }
