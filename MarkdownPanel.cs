@@ -4,6 +4,7 @@ using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.Win32;
 
@@ -12,36 +13,76 @@ namespace FlashKit {
         MarkdownPanel markdown;
         sealed class MarkdownPanel {
             readonly Shell owner;
-            readonly Canvas panel=new Canvas{Width=748,Height=360,Background=Brushes.Transparent,AllowDrop=true};
+            readonly Grid panel=new Grid{Background=Brushes.Transparent,AllowDrop=true};
+            readonly Grid workspace=new Grid{Margin=new Thickness(20,0,20,0)};
+            readonly Border left,right;
+            readonly TextBlock fullText=Text("",14,Blue,true);
+            readonly StackPanel modes=Stack(true);
+            public readonly MarkdownPreview Preview=new MarkdownPreview();
+            public int Mode {get;private set;}
+            public bool Full {get;private set;}
             public readonly TextBox Editor=Input(15);
             readonly Button open,paste,clear,save,view,locate;
             readonly TextBlock filename,status,hint;
             string source,output;
             public string Output {get{return output;}}
-            bool busy;
+            bool busy,active;
 
             public MarkdownPanel(Shell shell){
                 owner=shell;
-                open=Add(panel,Btn("打开文件",Choose,100),24,16);
+                foreach(int h in new[]{66,60,0,54})panel.RowDefinitions.Add(new RowDefinition{
+                    Height=h==0?new GridLength(1,GridUnitType.Star):new GridLength(h)});
+                var head=Add(panel,new Grid{Background=Brushes.Transparent,Margin=new Thickness(14,0,16,0)});
+                head.MouseLeftButtonDown+=(o,e)=>{
+                    if(e.OriginalSource!=head)return;
+                    if(e.ClickCount==2)ToggleSize();
+                    else if(!Full && !owner.testing)owner.DragMove();
+                };
+                var title=Add(head,Stack(true));title.HorizontalAlignment=HorizontalAlignment.Left;
+                Add(title,Icon("back","返回首页",()=>owner.Navigate(-1)));
+                Add(title,Tile(MarkdownPage,30),10);Add(title,Text("Markdown 转 PDF",18,Ink,true),10);
+                var toggle=Add(head,Box(9,Snow,modes));toggle.Padding=new Thickness(3);
+                toggle.HorizontalAlignment=HorizontalAlignment.Center;toggle.VerticalAlignment=VerticalAlignment.Center;
+                var buttons=Add(head,Stack(true));buttons.HorizontalAlignment=HorizontalAlignment.Right;
+                var full=Add(buttons,Click(fullText,ToggleSize,Snow,Mist,"切换全屏  F11"));
+                full.Width=100;full.Height=36;
+                Add(buttons,Icon("settings","设置",()=>owner.Navigate(SettingsPage)),8);
+                Add(buttons,Icon("close","隐藏到托盘",owner.Conceal),4);
+                Add(panel,new Border{Background=B(Line),Height=1,VerticalAlignment=VerticalAlignment.Bottom});
+                var toolbar=Add(panel,new DockPanel{Margin=new Thickness(20,0,20,0)});Grid.SetRow(toolbar,1);
+                open=Add(toolbar,Btn("打开文件",Choose,100));
                 open.ToolTip="打开 Markdown 文件  Ctrl + O";
-                paste=Add(panel,Btn("粘贴",Paste,72),134,16);
-                filename=Add(panel,Text("",14,Muted),223,25);filename.Width=404;
-                clear=Add(panel,Btn("清空",()=>SetText("",""),72),652,16);
+                paste=Add(toolbar,Btn("粘贴",Paste,72),10);
+                save=Add(toolbar,Btn("导出 PDF",Save,110,true),10);DockPanel.SetDock(save,Dock.Right);
+                clear=Add(toolbar,Btn("清空",()=>SetText("",""),72),10);DockPanel.SetDock(clear,Dock.Right);
+                filename=Add(toolbar,Text("",14,Muted),16);
+                Grid.SetRow(Add(panel,workspace),2);
+                workspace.ColumnDefinitions.Add(new ColumnDefinition());workspace.ColumnDefinitions.Add(new ColumnDefinition());
+                var edit=new Grid();
+                edit.RowDefinitions.Add(new RowDefinition{Height=new GridLength(44)});edit.RowDefinitions.Add(new RowDefinition());
+                Add(edit,Text("Markdown 源文",14,Ink,true),15);
+                left=Add(workspace,Box(9,"White",edit));right=Add(workspace,Box(9,"White",Preview.Root));
+                Grid.SetColumn(right,1);
+                foreach(var card in new[]{left,right}){card.BorderThickness=new Thickness(1);card.BorderBrush=B("#DCE2EE");}
                 Editor.AcceptsReturn=true;Editor.AcceptsTab=true;
                 Editor.FontFamily=new FontFamily("Consolas, Microsoft YaHei");
                 Editor.TextWrapping=TextWrapping.Wrap;
                 Editor.VerticalContentAlignment=VerticalAlignment.Top;
                 Editor.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;
                 Editor.AllowDrop=true;
-                var field=Add(panel,Field(Editor,700,219),24,68);
-                field.Padding=new Thickness(14,11,8,11);
-                hint=Add(panel,Text("在这里输入或粘贴 Markdown，也可以拖入 .md 文件",15,"#8492A9"),40,81);
-                hint.IsHitTestVisible=false;
-                status=Add(panel,Text("",13,Muted),25,314);
-                view=Add(panel,Btn("打开 PDF",()=>Reveal(false),98),402,304);
-                locate=Add(panel,Btn("打开目录",()=>Reveal(true),98),510,304);
-                save=Add(panel,Btn("导出 PDF",Save,106,true),618,304);
-                Editor.TextChanged+=delegate{Reset();};
+                var field=Add(edit,new Grid{Background=B("#F8F9FC")});Grid.SetRow(field,1);
+                Add(field,Editor);Editor.Margin=new Thickness(14,12,6,12);
+                TextBlock.SetLineHeight(Editor,23);
+                hint=Add(field,Text("输入或粘贴 Markdown，也可以拖入 .md 文件",15,"#8492A9"),16,13);
+                hint.IsHitTestVisible=false;hint.VerticalAlignment=VerticalAlignment.Top;hint.TextWrapping=TextWrapping.Wrap;
+                var foot=Add(panel,new DockPanel{Margin=new Thickness(22,0,20,0)});Grid.SetRow(foot,3);
+                var actions=Add(foot,Stack(true));DockPanel.SetDock(actions,Dock.Right);
+                view=Add(actions,Btn("打开 PDF",()=>Reveal(false),98));
+                locate=Add(actions,Btn("打开目录",()=>Reveal(true),98),10);
+                Add(actions,Keycap("Ctrl + Enter"),18);Add(actions,Text("导出 PDF",13,Muted),7);
+                Add(actions,Keycap("Esc"),16);Add(actions,Text("返回",13,Muted),7);
+                status=Add(foot,Text("",13,Muted));
+                Editor.TextChanged+=delegate{Reset();Schedule();};
                 panel.PreviewDragOver+=(o,e)=>{
                     e.Effects=!busy && e.Data.GetDataPresent(DataFormats.FileDrop)?DragDropEffects.Copy:DragDropEffects.None;
                     e.Handled=true;
@@ -53,18 +94,54 @@ namespace FlashKit {
                     if(paths!=null && paths.Length==1)Load(paths[0]);
                     else Message("请一次拖入一个 Markdown 文件",true);
                 };
-                Reset();
+                Mode=1;Reset();
             }
             public void Show(){
-                var parent=panel.Parent as Panel;
-                if(parent!=null)parent.Children.Remove(panel);
-                Add(owner.body,panel);
-                owner.Foot("导出 PDF",false,"Ctrl + Enter");
-                Editor.Focus();
+                owner.OpenEditor(panel,1280,900);
+                active=true;fullText.Text="全屏  F11";
+                SetMode(Mode);
+                Schedule(true);
+            }
+            public void Hide(){
+                active=Full=false;Preview.Schedule("",null);
+            }
+            void Schedule(bool reset=false){
+                if(active && Mode!=0)Preview.Schedule(Editor.Text,source,reset);
+            }
+            public void SetMode(int mode){
+                bool wasHidden=Mode==0;
+                Mode=mode;modes.Children.Clear();
+                var names=new[]{"编辑","分栏","预览"};
+                for(int i=0;i<names.Length;i++){
+                    int index=i;
+                    var btn=Add(modes,Btn(names[i],()=>SetMode(index),68,index==mode));
+                    btn.Height=32;
+                    if(i==2)btn.ToolTip="切换预览与分栏  Ctrl + P";
+                    if(i!=mode)btn.Background=B(Snow);
+                }
+                left.Visibility=mode==2?Visibility.Collapsed:Visibility.Visible;
+                right.Visibility=mode==0?Visibility.Collapsed:Visibility.Visible;
+                left.Margin=new Thickness(0,0,mode==1?7:0,0);
+                right.Margin=new Thickness(mode==1?7:0,0,0,0);
+                workspace.ColumnDefinitions[0].Width=new GridLength(mode==2?0:mode==1?42:100,GridUnitType.Star);
+                workspace.ColumnDefinitions[1].Width=new GridLength(mode==0?0:mode==1?58:100,GridUnitType.Star);
+                if(mode==0)Preview.Schedule("",null);
+                else if(wasHidden)Schedule(true);
+                if(mode!=2)Editor.Focus();else Preview.Focus();
+            }
+            void ToggleSize(){
+                owner.ToggleEditorSize(Full);Full=!Full;fullText.Text=Full?"退出全屏":"全屏  F11";
+            }
+            public bool HandleKey(Key key,ModifierKeys modifiers){
+                if(key==Key.F11 || (key==Key.Escape && Full))ToggleSize();
+                else if(modifiers==ModifierKeys.Control && key==Key.O)Choose();
+                else if(modifiers==ModifierKeys.Control && key==Key.Enter)Save();
+                else if(modifiers==ModifierKeys.Control && key==Key.P)SetMode(Mode==2?1:2);
+                else return false;
+                return true;
             }
             void Message(string text,bool error=false){
                 status.Text=text;status.ToolTip=text;status.Foreground=B(error?"#BA3545":Muted);
-                status.Width=string.IsNullOrEmpty(output)?574:365;
             }
             void Reset(){
                 output=null;
@@ -76,7 +153,7 @@ namespace FlashKit {
             }
             void SetText(string text,string path){
                 source=path;Editor.Text=text;Editor.CaretIndex=0;Editor.ScrollToHome();
-                Reset();Editor.Focus();
+                Reset();Schedule(true);if(Mode!=2)Editor.Focus();
             }
             void Paste(){
                 try {

@@ -213,16 +213,37 @@ namespace FlashKit {
         void VerifyMarkdown() {
             Navigate(-1,"md");enter();
             Check.Expect(page==MarkdownPage && markdown.Editor.AcceptsReturn,"Markdown search opens multiline editor");
-            string path=Path.Combine(Storage.Root,"发布计划 2026.md");
+            string path=Path.Combine(Storage.Root,"小程序接入说明.md");
             string image=Path.Combine(Storage.Root,"工具 首页.png");
             string pdf=Path.GetFullPath("Tests/markdown-test.pdf");
             string sample="# 闪启发布计划\r\n\r\n## 本周进度\r\n\r\n- [x] 完成首页搜索和快捷键配置\r\n- [x] 验证中文版式与跨页表格\r\n- [ ] 整理使用文档\r\n\r\n> 发布前请检查 Windows 版本和安装包。";
+            string manual="# 小程序接入说明\r\n\r\n## 请求配置\r\n\r\n- 服务地址：`api_host`\r\n- 请求方式：`GET`\r\n\r\n### Header\r\n\r\n`Content-Type: application/json`\r\n\r\n### 注意事项\r\n\r\n**`绑定码有效期为 5 分钟，请及时使用。`**\r\n\r\n<span style=\"color:red\">过期后请重新获取。</span>\r\n\r\n---\r\n\r\n### 公共参数\r\n\r\n| 字段名 | 类型 | 是否必选 | 说明 |\r\n| --- | --- | --- | --- |\r\n| request_id | string | 是 | 请求标识 |\r\n| time | int | 是 | 时间戳 |\r\n| mode | string | 否 | 运行模式 |\r\n\r\n> 建议先在测试环境验证。";
             try {
                 File.WriteAllText(path,sample,new UTF8Encoding(false));
                 File.Copy("preview.png",image);
                 markdown.Load(path);
-                WaitFor(()=>false,90);Shot("markdown");
+                Check.Expect(Width==Math.Min(1280,ScreenArea(false).Width) && Height==Math.Min(900,ScreenArea(false).Height) && markdown.Mode==1,"Markdown opens in large split layout");
                 Check.Expect(markdown.Editor.Text==sample,"Markdown opens UTF-8 source with Chinese file name");
+                if(MarkdownPdf.Browsers().Length!=0){
+                    WaitFor(()=>false,540);
+                    markdown.Editor.Text=manual;
+                    WaitFor(()=>markdown.Preview.Ready,20000);Shot("markdown");
+                    Check.Expect(markdown.Preview.Ready && markdown.Preview.Count==1,"Markdown live preview shows actual PDF page");
+                    MarkdownPdf.Export(manual,path,Path.GetFullPath("Tests/markdown-style.pdf"));
+                    double fit=markdown.Preview.PageWidth;
+                    markdown.Preview.Zoom(1);WaitFor(()=>false,60);
+                    Check.Expect(markdown.Preview.PageWidth>fit,"Markdown preview zoom in");
+                    markdown.Preview.Zoom(0);WaitFor(()=>false,60);
+                    Check.Expect(markdown.Preview.PageWidth==fit,"Markdown preview fits width");
+                    markdown.HandleKey(System.Windows.Input.Key.P,System.Windows.Input.ModifierKeys.Control);
+                    markdown.HandleKey(System.Windows.Input.Key.F11,0);WaitFor(()=>false,250);
+                    Check.Expect(markdown.Full && markdown.Mode==2 && markdown.Editor.Text==manual && markdown.Preview.PageWidth>fit,"Markdown fullscreen preview preserves draft");
+                    markdown.HandleKey(System.Windows.Input.Key.Escape,0);
+                    markdown.SetMode(0);
+                    Check.Expect(!markdown.Full && markdown.Preview.Count==0,"Markdown editor only stops preview");
+                    markdown.SetMode(1);
+                    markdown.Load(path);
+                }
                 Navigate(-1,"pdf");enter();
                 Check.Expect(page==MarkdownPage && markdown.Editor.Text==sample,"Markdown draft survives navigation");
                 bool invalid=false;
@@ -240,14 +261,23 @@ namespace FlashKit {
                 using(var reader=new BinaryReader(File.OpenRead(pdf)))
                     Check.Expect(Encoding.ASCII.GetString(reader.ReadBytes(5))=="%PDF-","Markdown pasted text to PDF");
                 markdown.Editor.Text=text;
+                WaitFor(()=>false,550);
+                markdown.Editor.Text=manual;
+                WaitFor(()=>markdown.Preview.Ready,20000);
+                Check.Expect(markdown.Preview.Ready && markdown.Preview.Count==1,"Markdown only displays newest revision");
+                markdown.Editor.Text=text;
                 var export=markdown.ExportTo(pdf);
                 Check.Expect(markdown.Editor.IsReadOnly,"Markdown editor locked while exporting");
                 WaitFor(()=>export.IsCompleted,100000);
                 Check.Expect(export.IsCompleted && !export.IsFaulted && !markdown.Editor.IsReadOnly && markdown.Output==pdf,"Markdown export actions available");
-                Shot("markdown-done");
+                WaitFor(()=>markdown.Preview.Ready,20000);Shot("markdown-done");
+                Check.Expect(markdown.Preview.Ready && markdown.Preview.Count>=3,"Markdown multi-page preview");
+                markdown.Preview.End();WaitFor(()=>markdown.Preview.Current==markdown.Preview.Count && markdown.Preview.Ready,5000);
+                Check.Expect(markdown.Preview.Current==markdown.Preview.Count && markdown.Preview.Ready,"Markdown scroll to final page");
                 Check.Expect(new FileInfo(pdf).Length>10000 && File.ReadAllText(path)==sample,"Markdown multi-page PDF replaces output and preserves source");
                 markdown.Editor.Clear();
                 Check.Expect(markdown.Output==null,"Markdown edits hide stale PDF actions");
+                Check.Expect(markdown.Preview.Count==0,"Markdown clear discards preview");
             } finally {File.Delete(path);File.Delete(image);}
         }
         void VerifyNewPanels() {

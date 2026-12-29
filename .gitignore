@@ -1,6 +1,7 @@
 Tests/*.exe
 Tests/*.png
 Tests/markdown-test.pdf
+Tests/markdown-style.pdf
 Tests/*.ok
 FlashKit-Windows.zip
 accounts.dat

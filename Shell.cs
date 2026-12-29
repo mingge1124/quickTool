@@ -225,11 +225,7 @@ namespace FlashKit {
             Key k=e.Key==Key.System?e.SystemKey:e.Key;
             if(Keyboard.Modifiers==ModifierKeys.Alt && k==Key.U){Navigate(ParamsPage);e.Handled=true;return;}
             if(Keyboard.Modifiers==ModifierKeys.Alt && k==Key.M){Navigate(MarkdownPage);e.Handled=true;return;}
-            if(page==MarkdownPage && Keyboard.Modifiers==ModifierKeys.Control && (k==Key.O || k==Key.Enter)){
-                e.Handled=true;
-                if(k==Key.O)markdown.Choose();else markdown.Save();
-                return;
-            }
+            if(page==MarkdownPage && markdown.HandleKey(k,Keyboard.Modifiers)){e.Handled=true;return;}
             if(parameterList!=null && k==Key.Enter && Keyboard.Modifiers==ModifierKeys.Control){
                 CopyAllParameters();e.Handled=true;return;
             }
@@ -279,13 +275,17 @@ namespace FlashKit {
                 if(UrlParameters.Recognize(clipboard,false))seed=clipboard.Trim();
             }
             hosts=null;
-            if(jsonView!=null)LeaveJson();
+            if(editorSurface!=null)LeaveEditor();
             CancelFiles();
             if(dest!=5)fileScope="";
             CancelTranslation();translationDelay=null;
             tick=enter=back=null;move=null;
             page=dest;choice=0;overview=false;frame.Children.Clear();
             if(dest==6){OpenJson(seed);return;}
+            if(dest==MarkdownPage){
+                if(markdown==null)markdown=new MarkdownPanel(this);
+                markdown.Show();return;
+            }
             var head=Add(frame,new Canvas{Width=748,Height=76,Background=Brushes.Transparent});
             head.MouseLeftButtonDown+=(o,e)=>{if(e.OriginalSource==head && e.LeftButton==MouseButtonState.Pressed) DragMove();};
             if(dest<0) {
@@ -373,9 +373,6 @@ namespace FlashKit {
                 case 8:Uuids(seed);break;
                 case HostsPage:hosts=new HostsPanel(this);break;
                 case ParamsPage:ShowParameters(query.Text);break;
-                case MarkdownPage:
-                    if(markdown==null)markdown=new MarkdownPanel(this);
-                    markdown.Show();break;
                 case SettingsPage:Settings();break;
             }
         }

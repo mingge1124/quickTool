@@ -20,22 +20,25 @@ namespace FlashKit {
         void SetBounds(Rect b) {
             Left=b.Left;Top=b.Top;Width=b.Width;Height=b.Height;
         }
-        void OpenJson(string seed) {
+        void OpenEditor(Grid root,double width,double height) {
             launcherBounds=new Rect(Left,Top,Width,Height);
             var area=ScreenArea(false);
-            double w=Math.Min(1156,area.Width), h=Math.Min(804,area.Height);
+            double w=Math.Min(width,area.Width), h=Math.Min(height,area.Height);
             editorBounds=new Rect(testing?Left:area.Left+(area.Width-w)/2,testing?Top:area.Top+(area.Height-h)/2,w,h);
-            jsonView=new JsonPanel(this);
-            editorSurface=Box(16,"White",jsonView.Root);
+            editorSurface=Box(16,"White",root);
             editorSurface.Effect=surface.Effect;
             editorSurface.Margin=new Thickness(20);
             Content=editorSurface;
             SetBounds(editorBounds);
+        }
+        void OpenJson(string seed) {
+            jsonView=new JsonPanel(this);
+            OpenEditor(jsonView.Root,1156,804);
             jsonView.Load(seed);
             if(seed=="" && !testing)jsonView.LoadLatest(JsonClipboard.Latest);
         }
-        void ToggleJsonSize() {
-            if(!jsonView.Full){
+        void ToggleEditorSize(bool full) {
+            if(!full){
                 editorBounds=new Rect(Left,Top,Width,Height);
                 var bounds=ScreenArea(true);
                 if(testing)bounds.Location=editorBounds.Location;
@@ -47,10 +50,15 @@ namespace FlashKit {
                 editorSurface.Margin=new Thickness(20);editorSurface.CornerRadius=new CornerRadius(16);
                 editorSurface.Effect=surface.Effect;
             }
+        }
+        void ToggleJsonSize() {
+            ToggleEditorSize(jsonView.Full);
             jsonView.Full=!jsonView.Full;jsonView.SizeLabel();
         }
-        void LeaveJson() {
-            jsonView.Dispose();jsonView=null;editorSurface=null;
+        void LeaveEditor() {
+            if(jsonView!=null){jsonView.Dispose();jsonView=null;}
+            else markdown.Hide();
+            editorSurface.Child=null;editorSurface=null;
             Content=surface;SetBounds(launcherBounds);
         }
     }

@@ -80,34 +80,42 @@ namespace FlashKit {
                 Thread.Sleep(150);
             }
         }
-        public static void Export(string text,string source,string destination) {
+        static void Render(string text,string source,string title,Action<string> consume) {
             if(string.IsNullOrWhiteSpace(text))throw new InvalidDataException("请先打开文件或输入 Markdown");
             if(Encoding.UTF8.GetByteCount(text)>MaxBytes)throw new InvalidDataException("Markdown 内容不能超过 4 MB");
-            if(!string.Equals(Path.GetExtension(destination),".pdf",StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("请使用 .pdf 文件扩展名");
             var browsers=Browsers();
             if(browsers.Length==0)throw new IOException("未找到 Microsoft Edge 或 Google Chrome，请先安装其中一个浏览器");
-            string html=Html(text,source,Path.GetFileNameWithoutExtension(destination));
+            string html=Html(text,source,title);
+            foreach(string browser in browsers){
+                string work=Path.Combine(Path.GetTempPath(),"FlashKit-print-"+Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(work);
+                try {
+                    string pdf=Path.Combine(work,"document.pdf");
+                    File.WriteAllText(Path.Combine(work,"document.html"),html,new UTF8Encoding(false));
+                    try{Print(browser,work,pdf);}
+                    catch(Exception ex){
+                        if(browser==browsers.Last() || !(ex is IOException || ex is System.ComponentModel.Win32Exception))throw;
+                        continue;
+                    }
+                    consume(pdf);
+                    return;
+                } finally {Clean(work);}
+            }
+        }
+        public static byte[] Preview(string text,string source) {
+            byte[] bytes=null;
+            Render(text,source,"Markdown",pdf=>bytes=File.ReadAllBytes(pdf));
+            return bytes;
+        }
+        public static void Export(string text,string source,string destination) {
+            if(!string.Equals(Path.GetExtension(destination),".pdf",StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("请使用 .pdf 文件扩展名");
             bool overwrite=File.Exists(destination);
             string staged=Path.Combine(Path.GetDirectoryName(destination),Guid.NewGuid().ToString("N")+".tmp");
             try {
-                foreach(string browser in browsers){
-                    string work=Path.Combine(Path.GetTempPath(),"FlashKit-print-"+Guid.NewGuid().ToString("N"));
-                    Directory.CreateDirectory(work);
-                    try {
-                        string pdf=Path.Combine(work,"document.pdf");
-                        File.WriteAllText(Path.Combine(work,"document.html"),html,new UTF8Encoding(false));
-                        try{Print(browser,work,pdf);}
-                        catch(Exception ex){
-                            if(browser==browsers.Last() || !(ex is IOException || ex is System.ComponentModel.Win32Exception))throw;
-                            continue;
-                        }
-                        File.Copy(pdf,staged);
-                        if(overwrite)File.Replace(staged,destination,null);
-                        else File.Move(staged,destination);
-                        return;
-                    } finally {Clean(work);}
-                }
+                Render(text,source,Path.GetFileNameWithoutExtension(destination),pdf=>File.Copy(pdf,staged));
+                if(overwrite)File.Replace(staged,destination,null);
+                else File.Move(staged,destination);
             } finally {if(File.Exists(staged))File.Delete(staged);}
         }
     }

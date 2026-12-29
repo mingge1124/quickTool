@@ -23,7 +23,8 @@ h1, h2, h3, h4, h5, h6 {
   break-after: avoid;
   break-inside: avoid;
 }
-h1 { font-size: 22pt; padding-bottom: .32em; border-bottom: 2px solid #4669db }
+h1 { font-size: 18pt; padding-bottom: .75em; border-bottom: 1px solid #ddd }
+main > h1:first-child { text-align: center }
 h2 { font-size: 15pt }
 h3 { font-size: 12.5pt }
 h4, h5, h6 { font-size: 11pt }
@@ -31,21 +32,24 @@ p, pre, ul, ol, table, blockquote { margin: 0 0 .95em }
 p { orphans: 2; widows: 2 }
 ul, ol { padding-left: 1.65em }
 li > p, li > ul, li > ol { margin-bottom: .2em }
-li::marker, a { color: #315dc5 }
+a { color: #247bdc; text-decoration: none }
 blockquote { border-left: 3px solid #6b87df; background: #f3f7ff; padding: .65em 1em; color: #405375 }
 blockquote > :last-child { margin-bottom: 0 }
 hr { border: 0; border-top: 1px solid #ced8e9; margin: 1.5em 0 }
-code { font: 9.5pt/1.6 Consolas, "Microsoft YaHei", monospace; background: #edf1f7; padding: .1em .25em; border-radius: 3px }
+code { font-family: Consolas, "Microsoft YaHei", monospace; font-size: 10pt }
+:not(pre) > code {
+  color: #e32646; background: #f6f6f6; border: 1px solid #ddd; border-radius: 3px;
+  padding: .12em .38em; line-height: 1.9; box-decoration-break: clone;
+}
 pre {
   background: #f4f6fa; border: 1px solid #dce3ef; border-radius: 5px; padding: .75em 1em;
   white-space: pre-wrap; word-break: break-all; tab-size: 4; box-decoration-break: clone;
 }
 pre code { background: transparent; padding: 0 }
 table { width: 100%; border-collapse: collapse; font-size: 10pt }
-thead { display: table-header-group; background: #eaf0fc; color: #233d75 }
+thead { display: table-header-group; background: #409eff; color: white }
 tr { break-inside: avoid }
-tr:nth-child(even) { background: #f7f9fc }
-th, td { border: 1px solid #d4ddec; text-align: left; padding: .38em .7em }
+th, td { border: 1px solid #ddd; text-align: left; padding: .38em .7em }
 img { max-width: 100%; max-height: 235mm; object-fit: contain; break-inside: avoid }
 main > :first-child { margin-top: 0 }
 </style>
@@ -56,7 +60,22 @@ main > :first-child { margin-top: 0 }
 <script nonce="@@NONCE@@">
 const decode = value => new TextDecoder().decode(Uint8Array.from(atob(value), c => c.charCodeAt(0)));
 const root = decode('@@ROOT@@');
-const md = markdownit({html: false, linkify: false});
+const md = markdownit({html: false, linkify: true});
+// Support explicit text colors and line breaks without enabling arbitrary HTML.
+md.inline.ruler.before('html_inline', 'text_color', (state, silent) => {
+  if (state.src[state.pos] !== '<') return false;
+  const chunk = state.src.slice(state.pos, state.pos + 128);
+  const tag = /^<(br\s*\/?|\/font|\/span|font\s+color\s*=\s*["']?([a-z]+|#[\da-f]{3,8})["']?|span\s+style\s*=\s*["']\s*color\s*:\s*([a-z]+|#[\da-f]{3,8})\s*;?\s*["'])\s*>/i.exec(chunk);
+  if (!tag) return false;
+  if (!silent) {
+    const color = tag[2] || tag[3];
+    const token = state.push('text_color', '', 0);
+    token.content = color ? '<span style="color:' + color + '">' : tag[1][0] === '/' ? '</span>' : '<br>';
+  }
+  state.pos += tag[0].length;
+  return true;
+});
+md.renderer.rules.text_color = (tokens, i) => tokens[i].content;
 const escapeHtml = md.utils.escapeHtml;
 function imageSource(src) {
   if (/^data:image\/(png|gif|jpeg|webp);base64,/i.test(src)) return src;
