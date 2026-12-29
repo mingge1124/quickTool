@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src file: data:; style-src 'unsafe-inline'; script-src 'nonce-@@NONCE@@'; base-uri 'none'">
+<title>FLASHKIT_RENDER_FAILED</title>
+<style>
+@page {
+  size: A4;
+  margin: 18mm 17mm 20mm;
+  @bottom-center { content: counter(page); font: 9pt "Segoe UI"; color: #718096 }
+}
+body {
+  margin: 0;
+  color: #202c40;
+  font: 10.5pt/1.72 "Segoe UI", "Microsoft YaHei", sans-serif;
+  overflow-wrap: anywhere;
+  -webkit-print-color-adjust: exact;
+}
+h1, h2, h3, h4, h5, h6 {
+  color: #172545;
+  line-height: 1.4;
+  margin: 1.3em 0 .5em;
+  break-after: avoid;
+  break-inside: avoid;
+}
+h1 { font-size: 22pt; padding-bottom: .32em; border-bottom: 2px solid #4669db }
+h2 { font-size: 15pt }
+h3 { font-size: 12.5pt }
+h4, h5, h6 { font-size: 11pt }
+p, pre, ul, ol, table, blockquote { margin: 0 0 .95em }
+p { orphans: 2; widows: 2 }
+ul, ol { padding-left: 1.65em }
+li > p, li > ul, li > ol { margin-bottom: .2em }
+li::marker, a { color: #315dc5 }
+blockquote { border-left: 3px solid #6b87df; background: #f3f7ff; padding: .65em 1em; color: #405375 }
+blockquote > :last-child { margin-bottom: 0 }
+hr { border: 0; border-top: 1px solid #ced8e9; margin: 1.5em 0 }
+code { font: 9.5pt/1.6 Consolas, "Microsoft YaHei", monospace; background: #edf1f7; padding: .1em .25em; border-radius: 3px }
+pre {
+  background: #f4f6fa; border: 1px solid #dce3ef; border-radius: 5px; padding: .75em 1em;
+  white-space: pre-wrap; word-break: break-all; tab-size: 4; box-decoration-break: clone;
+}
+pre code { background: transparent; padding: 0 }
+table { width: 100%; border-collapse: collapse; font-size: 10pt }
+thead { display: table-header-group; background: #eaf0fc; color: #233d75 }
+tr { break-inside: avoid }
+tr:nth-child(even) { background: #f7f9fc }
+th, td { border: 1px solid #d4ddec; text-align: left; padding: .38em .7em }
+img { max-width: 100%; max-height: 235mm; object-fit: contain; break-inside: avoid }
+main > :first-child { margin-top: 0 }
+</style>
+<main></main>
+<script nonce="@@NONCE@@">
+@@LIB@@
+</script>
+<script nonce="@@NONCE@@">
+const decode = value => new TextDecoder().decode(Uint8Array.from(atob(value), c => c.charCodeAt(0)));
+const root = decode('@@ROOT@@');
+const md = markdownit({html: false, linkify: false});
+const escapeHtml = md.utils.escapeHtml;
+function imageSource(src) {
+  if (/^data:image\/(png|gif|jpeg|webp);base64,/i.test(src)) return src;
+  if (!root || /^(?:[a-z]+:|[\\/])|%2f|%5c|%00/i.test(src)) return '';
+  try {
+    const url = new URL(src, root);
+    if (!url.host && url.href.startsWith(root) && /\.(png|jpe?g|gif|webp|bmp)$/i.test(url.pathname))
+      return url.href;
+  } catch (_) {}
+  return '';
+}
+md.renderer.rules.image = (tokens, i) => {
+  const src = imageSource(tokens[i].attrGet('src'));
+  const alt = escapeHtml(tokens[i].content || '图片');
+  return src ? '<img src="' + escapeHtml(src) + '" alt="' + alt + '">' : '［' + alt + '］';
+};
+const main = document.querySelector('main');
+main.innerHTML = md.render(decode('@@MD@@'));
+for (const link of main.querySelectorAll('a')) {
+  if (!/^(https?:\/\/|mailto:|#)/i.test(link.getAttribute('href'))) link.removeAttribute('href');
+}
+for (const item of main.querySelectorAll('li, li > p:first-child')) {
+  const first = item.firstChild;
+  if (first && first.nodeType === Node.TEXT_NODE && /^\[[ xX]\]\s/.test(first.data)) {
+    first.data = (first.data[1] === ' ' ? '☐' : '☑') + first.data.slice(3);
+    item.closest('li').style.listStyle = 'none';
+  }
+}
+document.title = decode('@@TITLE@@');
+</script>
+</html>

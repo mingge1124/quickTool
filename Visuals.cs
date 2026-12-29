@@ -65,8 +65,8 @@ namespace FlashKit {
         }
         public static Viewbox Tile(int i,double size=36) {
             var canvas=new Canvas {Width=40,Height=40};
-            string[] top={"#56B6FF","#A38AFF","#46D7BE","#FFBE53","#FF8592","#FFCC50","#41B9BC","#9382FA","#6E92B6","#37C5A2","#56B6E4","#6E95FF"};
-            string[] bottom={"#2764F5","#6940E6","#0AAB91","#F48125","#ED4666","#EE9528","#007D97","#584ED8","#345378","#00806D","#1167AD","#3454EF"};
+            string[] top={"#56B6FF","#A38AFF","#46D7BE","#FFBE53","#FF8592","#FFCC50","#41B9BC","#9382FA","#6E92B6","#37C5A2","#56B6E4","#FF8371","#6E95FF"};
+            string[] bottom={"#2764F5","#6940E6","#0AAB91","#F48125","#ED4666","#EE9528","#007D97","#584ED8","#345378","#00806D","#1167AD","#D63751","#3454EF"};
             var bg=Box(11,"White");bg.Background=Grad(top[i],bottom[i],65);bg.Width=bg.Height=40;
             Add(canvas,bg);
             switch(i) {
@@ -102,6 +102,8 @@ namespace FlashKit {
                 case 10:
                     Add(canvas,Shape("M18 13L21 10A6.4 6.4 0 0 1 30 19L26 23Q22 27 18 23 M22 27L19 30A6.4 6.4 0 0 1 10 21L14 17Q18 13 22 17 M15 25L25 15","White",2.7));break;
                 case 11:
+                    Add(canvas,Shape("M10 6H23L30 13V34H10ZM23 6V14H30M20 17V28M15 23L20 28L25 23","White",2.4));break;
+                case 12:
                     Add(canvas,Shape("M22 5L7 23H18L15 35L33 15H21L25 5Z","Transparent",0,"White"));break;
             }
             return new Viewbox {Width=size,Height=size,Child=canvas};

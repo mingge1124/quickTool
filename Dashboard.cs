@@ -15,14 +15,14 @@ namespace FlashKit {
             var preview=Add(body,new Canvas{Width=401,Height=320},323,20);
             for(int n=0;n<names.Length;n++) {
                 int i=n;bool active=choice==i;
-                var row=new Canvas{Width=262,Height=30};
-                Add(row,Tile(i,24),10,3);
+                var row=new Canvas{Width=262,Height=28};
+                Add(row,Tile(i,24),10,2);
                 Add(row,Text(names[i],15,active?Blue:Ink,true),48,4);
                 var keys=Add(row,Stack(true),193,4);
-                Add(keys,Keycap("Alt"));Add(keys,Keycap(i==ParamsPage?"U":((i+1)%10).ToString()),4);
+                Add(keys,Keycap("Alt"));Add(keys,Keycap(i==ParamsPage?"U":i==MarkdownPage?"M":((i+1)%10).ToString()),4);
                 var btn=Click(row,()=>Navigate(i),active?Mist:"Transparent",active?"#E3EBFF":Snow,names[i]);
                 btn.GotKeyboardFocus+=delegate{choice=i;Preview(preview);};
-                Add(left,btn,16,5+i*32);
+                Add(left,btn,16,i*30);
             }
             Preview(preview);
             move=d=>{choice=(choice+d+names.Length)%names.Length;Redraw();query.Focus();};
@@ -66,6 +66,7 @@ namespace FlashKit {
             if(tool==8){title="生成 UUID v4";tip="输入 uuid 回车复制，或选择批量生成";}
             if(tool==HostsPage){title="管理本机 Hosts";tip="按环境保存域名映射，一键切换或停用";}
             if(tool==ParamsPage){title="解析 URL 参数";tip="粘贴链接或参数串，逐项查看和复制";}
+            if(tool==MarkdownPage){title="Markdown 转 PDF";tip="打开文件或粘贴文本，在本机生成 A4 文档";}
             Add(p,Tile(tool,62),170,41);
             var heading=Add(p,Text(title,21,Ink,true),0,124);heading.Width=401;heading.TextAlignment=TextAlignment.Center;
             var sub=Add(p,Text(tip,14,Muted),0,167);sub.Width=401;sub.TextAlignment=TextAlignment.Center;

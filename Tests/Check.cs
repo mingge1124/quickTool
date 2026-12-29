@@ -210,9 +210,50 @@ namespace FlashKit {
             File.Delete(Path.Combine(Storage.Root,"settings.json"));
             UnregisterHotKey(handle,100+hot);
         }
+        void VerifyMarkdown() {
+            Navigate(-1,"md");enter();
+            Check.Expect(page==MarkdownPage && markdown.Editor.AcceptsReturn,"Markdown search opens multiline editor");
+            string path=Path.Combine(Storage.Root,"发布计划 2026.md");
+            string image=Path.Combine(Storage.Root,"工具 首页.png");
+            string pdf=Path.GetFullPath("Tests/markdown-test.pdf");
+            string sample="# 闪启发布计划\r\n\r\n## 本周进度\r\n\r\n- [x] 完成首页搜索和快捷键配置\r\n- [x] 验证中文版式与跨页表格\r\n- [ ] 整理使用文档\r\n\r\n> 发布前请检查 Windows 版本和安装包。";
+            try {
+                File.WriteAllText(path,sample,new UTF8Encoding(false));
+                File.Copy("preview.png",image);
+                markdown.Load(path);
+                WaitFor(()=>false,90);Shot("markdown");
+                Check.Expect(markdown.Editor.Text==sample,"Markdown opens UTF-8 source with Chinese file name");
+                Navigate(-1,"pdf");enter();
+                Check.Expect(page==MarkdownPage && markdown.Editor.Text==sample,"Markdown draft survives navigation");
+                bool invalid=false;
+                try{MarkdownPdf.Export(" ",path,pdf);}catch(InvalidDataException){invalid=true;}
+                Check.Expect(invalid,"Markdown rejects empty input");
+                invalid=false;
+                try{MarkdownPdf.Export(sample,path,path);}catch(InvalidDataException){invalid=true;}
+                Check.Expect(invalid,"Markdown rejects non-PDF output");
+                if(MarkdownPdf.Browsers().Length==0)return;
+                string text=sample+"\n\n![首页](<工具 首页.png>)\n\n## 示例代码\n\n~~~js\nconst value = '"+new string('A',185)+"';\n~~~\n\n"+
+                    "[帮助文档](https://example.org) · **本地导出** · ![未加载远程图片](https://example.org/test.png)\n\n"+
+                    "</script><script>document.body.remove()</script>\n\n## 验收清单\n\n|序号|检查项|结果|\n|---:|:---|:---:|\n"+
+                    string.Join("\n",Enumerable.Range(1,60).Select(i=>"|"+i+"|文档排版检查|通过|"))+"\n\n文档结束。";
+                MarkdownPdf.Export("# Pasted text",null,pdf);
+                using(var reader=new BinaryReader(File.OpenRead(pdf)))
+                    Check.Expect(Encoding.ASCII.GetString(reader.ReadBytes(5))=="%PDF-","Markdown pasted text to PDF");
+                markdown.Editor.Text=text;
+                var export=markdown.ExportTo(pdf);
+                Check.Expect(markdown.Editor.IsReadOnly,"Markdown editor locked while exporting");
+                WaitFor(()=>export.IsCompleted,100000);
+                Check.Expect(export.IsCompleted && !export.IsFaulted && !markdown.Editor.IsReadOnly && markdown.Output==pdf,"Markdown export actions available");
+                Shot("markdown-done");
+                Check.Expect(new FileInfo(pdf).Length>10000 && File.ReadAllText(path)==sample,"Markdown multi-page PDF replaces output and preserves source");
+                markdown.Editor.Clear();
+                Check.Expect(markdown.Output==null,"Markdown edits hide stale PDF actions");
+            } finally {File.Delete(path);File.Delete(image);}
+        }
         void VerifyNewPanels() {
             Navigate(-1);ToggleOverview();move(-1);Shot("overview");
-            Check.Expect(choice==ParamsPage && Height==532,"all eleven tools reachable");
+            Check.Expect(choice==MarkdownPage && Height==532,"all twelve tools reachable");
+            VerifyMarkdown();
             VerifyParameterPanel();
             VerifyHosts();
             Navigate(-1);

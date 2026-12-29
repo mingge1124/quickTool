@@ -31,9 +31,9 @@ namespace FlashKit {
         [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
         readonly string[] hotNames={"Alt + Space","Ctrl + Alt + Space","Alt + Q","Ctrl + Shift + Space","Ctrl + Alt + Q"};
         readonly uint[] mods={1,3,1,6,3},keys={32,32,81,32,81};
-        const int HostsPage=9,ParamsPage=10,SettingsPage=11;
-        readonly string[] names={"时间戳转换","谷歌验证器","应用启动","计算器","翻译","文件搜索","JSON 格式化","编解码","UUID 生成","Hosts 管理","URL 参数"};
-        readonly string[] aliases={"时间戳转换 日期 sjc shijian riqi time unix timestamp","谷歌验证器 动态验证码 yzm yzq google authenticator otp totp 2fa","应用启动 软件快速打开 启动器 app open rj yy qd","计算器 计算 calc jsq jisuan math","翻译 中英 translate fy fanyi","文件搜索 文件夹 查找 wjss file find","json 格式化 压缩 校验 gsh","编解码 编码 解码 base64 url unicode html codec bjm","uuid guid 生成 随机标识符","hosts 管理 hosts管理 域名 映射 环境切换","url参数 链接参数 参数解析 链接解析 查询参数 网址参数 url解析 params querystring csjx"};
+        const int HostsPage=9,ParamsPage=10,MarkdownPage=11,SettingsPage=12;
+        readonly string[] names={"时间戳转换","谷歌验证器","应用启动","计算器","翻译","文件搜索","JSON 格式化","编解码","UUID 生成","Hosts 管理","URL 参数","Markdown 转 PDF"};
+        readonly string[] aliases={"时间戳转换 日期 sjc shijian riqi time unix timestamp","谷歌验证器 动态验证码 yzm yzq google authenticator otp totp 2fa","应用启动 软件快速打开 启动器 app open rj yy qd","计算器 计算 calc jsq jisuan math","翻译 中英 translate fy fanyi","文件搜索 文件夹 查找 wjss file find","json 格式化 压缩 校验 gsh","编解码 编码 解码 base64 url unicode html codec bjm","uuid guid 生成 随机标识符","hosts 管理 hosts管理 域名 映射 环境切换","url参数 链接参数 参数解析 链接解析 查询参数 网址参数 url解析 params querystring csjx","markdown 转 pdf markdown转pdf md转pdf md2pdf 文档转pdf"};
         Preferences pref=new Preferences();
         Forms.NotifyIcon tray;
         IntPtr handle;
@@ -224,6 +224,12 @@ namespace FlashKit {
         void HandleKey(object sender,KeyEventArgs e) {
             Key k=e.Key==Key.System?e.SystemKey:e.Key;
             if(Keyboard.Modifiers==ModifierKeys.Alt && k==Key.U){Navigate(ParamsPage);e.Handled=true;return;}
+            if(Keyboard.Modifiers==ModifierKeys.Alt && k==Key.M){Navigate(MarkdownPage);e.Handled=true;return;}
+            if(page==MarkdownPage && Keyboard.Modifiers==ModifierKeys.Control && (k==Key.O || k==Key.Enter)){
+                e.Handled=true;
+                if(k==Key.O)markdown.Choose();else markdown.Save();
+                return;
+            }
             if(parameterList!=null && k==Key.Enter && Keyboard.Modifiers==ModifierKeys.Control){
                 CopyAllParameters();e.Handled=true;return;
             }
@@ -283,7 +289,7 @@ namespace FlashKit {
             var head=Add(frame,new Canvas{Width=748,Height=76,Background=Brushes.Transparent});
             head.MouseLeftButtonDown+=(o,e)=>{if(e.OriginalSource==head && e.LeftButton==MouseButtonState.Pressed) DragMove();};
             if(dest<0) {
-                var logo=Click(Tile(11,34),ToggleOverview,"Transparent",Snow,"显示或收起全部工具");
+                var logo=Click(Tile(SettingsPage,34),ToggleOverview,"Transparent",Snow,"显示或收起全部工具");
                 logo.Width=logo.Height=44;
                 Add(head,logo,15,16);
             }
@@ -325,7 +331,7 @@ namespace FlashKit {
         }
         void Foot(string action,bool arrows=false,string key="↵") {
             footer.Children.Clear();
-            Add(footer,Tile(11,23),23,13);
+            Add(footer,Tile(SettingsPage,23),23,13);
             Add(footer,Text("闪启",14,Ink,true),54,14);
             Add(footer,new Border{Width=1,Height=14,Background=B("#D9DFEA")},98,18);
             Add(footer,Text(Shortcuts,13,Muted),114,15);
@@ -367,6 +373,9 @@ namespace FlashKit {
                 case 8:Uuids(seed);break;
                 case HostsPage:hosts=new HostsPanel(this);break;
                 case ParamsPage:ShowParameters(query.Text);break;
+                case MarkdownPage:
+                    if(markdown==null)markdown=new MarkdownPanel(this);
+                    markdown.Show();break;
                 case SettingsPage:Settings();break;
             }
         }

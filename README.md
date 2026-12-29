@@ -1,4 +1,4 @@
-# 闪启 FlashKit 1.4.0
+# 闪启 FlashKit 1.5.0
 
 双击 **FlashKit.exe** 即可运行。适用于带 .NET Framework 4.8 的 Windows 10 和 11，无须安装或管理员权限。启动后驻留在系统托盘，不会自动设置开机启动。
 
@@ -26,10 +26,23 @@
 | Alt + 9 | UUID 生成 | 在首页输入 `uuid` 回车复制一个 UUID v4，输入 `uuid 10` 回车批量生成。一次支持 1 到 100 个，可切换大写和连字符。 |
 | Alt + 0 | Hosts 管理 | 输入 `host` 或 `hosts` 回车，按环境管理域名映射。 |
 | Alt + U | URL 参数 | 读取当前剪贴板，按行显示参数名和值。也可直接在首页粘贴链接或输入 `params`。 |
+| Alt + M | Markdown 转 PDF | 输入 `md` 或 `pdf` 回车，打开文件或粘贴文本，按 Ctrl + Enter 导出。 |
 
 打开 JSON 和编解码工具后，按 Ctrl + Enter 复制结果。URL 模式按 UTF-8 编解码单个 URL 组成部分，空格编码为 `%20`，加号保持为加号解码。Unicode 模式使用 `\uXXXX` 转义。Base64 解码结果应为 UTF-8 文本。
 
 文件搜索按名称匹配，默认查 Windows 索引和桌面、下载、文档、图片、音乐、视频目录。需要查找其他位置时可切换到「指定目录」或「本机全盘」。全盘会遍历固定磁盘，耗时取决于文件数量。最多显示 300 项，跳过不可访问的目录，不递归进入目录链接。搜索只读取名称和文件属性。四项新工具均在本机处理。
+
+## Markdown 转 PDF
+
+1. 双击 Alt 唤起闪启，按 Alt + M。按 Ctrl + O 打开文件，也可以把文件拖入编辑区，或直接粘贴 Markdown 文本。
+2. 编辑完成后按 Ctrl + Enter，选择 PDF 保存位置。打开本地文件时默认使用同目录、同名的 PDF。编辑不会改写原文件。
+3. 导出完成后点击「打开 PDF」查看，或点击「打开目录」定位文件。切换工具会保留当前草稿，退出程序后不保存。
+
+支持 UTF-8 编码的 .md、.markdown、.mdown 文件，大小上限为 4 MB。输出采用 A4 纵向排版，支持标题、列表、任务框、引用、表格、代码块、链接和图片。长代码自动换行，跨页表格重复显示表头。
+
+使用本机的 Microsoft Edge 或 Google Chrome 排版，无需上传文档。原始 HTML 按普通文本显示。通过文件打开时，可用相对路径引用同目录或子目录的 PNG、JPEG、GIF、WebP 和 BMP 图片。远程图片只显示替代文字。
+
+![Markdown 转 PDF](markdown-view.png)
 
 ## 解析 URL 参数
 
@@ -103,3 +116,5 @@
 算法测试数据来自 [RFC 6238 附录 B](https://www.rfc-editor.org/rfc/rfc6238.html#appendix-B)，链接格式参考 [Google Authenticator Key URI Format](https://github.com/google/google-authenticator/wiki/Key-Uri-Format)。
 
 JSON 编辑器使用 [AvalonEdit 6.3.1.120](https://www.nuget.org/packages/AvalonEdit/6.3.1.120)，版权归 AvalonEdit Contributors 所有。构建会嵌入 `lib` 下的 .NET Framework 程序集及 [MIT 许可证](lib/AvalonEdit-LICENSE.txt)，运行时仍只需要 FlashKit.exe。
+
+Markdown 转换使用 [markdown-it 15.2.2](https://github.com/markdown-it/markdown-it) 和内嵌的打印模板。构建会嵌入解析器及其 [MIT 许可证](lib/markdown-it-LICENSE.txt)。

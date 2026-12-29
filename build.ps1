@@ -6,6 +6,7 @@ try {
     $refs = @("PresentationCore","PresentationFramework","WindowsBase") | ForEach-Object {"/reference:$fx\WPF\$_.dll"}
     $refs += @("System.Xaml","System.Drawing","System.Windows.Forms","System.Web","System.Web.Extensions","System.Security","System.Net.Http","Microsoft.CSharp") | ForEach-Object {"/reference:$fx\$_.dll"}
     $refs += @('/reference:lib\ICSharpCode.AvalonEdit.dll','/resource:lib\ICSharpCode.AvalonEdit.dll,editor.dll','/resource:lib\AvalonEdit-LICENSE.txt,AvalonEdit-LICENSE.txt')
+    $refs += @('/resource:lib\markdown-it.min.js,markdown-it.js','/resource:lib\markdown-it-LICENSE.txt,markdown-it-LICENSE.txt','/resource:MarkdownPrint.html,markdown-print.html')
     $refs += @("/reference:$fx\System.Runtime.dll","/reference:$fx\System.Runtime.WindowsRuntime.dll","/reference:$fx\System.Runtime.InteropServices.WindowsRuntime.dll","/reference:$fx\System.Threading.Tasks.dll","/reference:$env:windir\System32\WinMetadata\Windows.ApplicationModel.winmd","/reference:$env:windir\System32\WinMetadata\Windows.Foundation.winmd")
     $files = Get-ChildItem -Filter '*.cs' | Select-Object -ExpandProperty Name
     $output = if ($Stage) { 'Tests\FlashKit.exe' } else { 'FlashKit.exe' }
