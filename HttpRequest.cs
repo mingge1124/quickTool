@@ -61,6 +61,10 @@ namespace FlashKit {
             int q=main.IndexOf('?');
             return (q<0?main:main.Substring(0,q))+(query==""?"":"?"+query)+(hash<0?"":url.Substring(hash));
         }
+        public static string WithRouteQuery(string url,string query){
+            int hash=url.IndexOf('#');
+            return hash<0?url:url.Substring(0,hash+1)+WithQuery(url.Substring(hash+1),query);
+        }
     }
 
     sealed class HttpDraft {
@@ -86,15 +90,17 @@ namespace FlashKit {
                 text=command.Groups[2].Value;
             }
             if(text.StartsWith("//"))text="https:"+text;
-            if(text.StartsWith("?") || Regex.IsMatch(text,@"^&*[^?/\s:#&]*="))
-                text="?"+UrlParameters.Query(text).Replace("&amp;","&");
+            if(text.StartsWith("?") || Regex.IsMatch(text,@"^&*[^?/\s:#&]*=")){
+                int hash=text.IndexOf('#');
+                text="?"+UrlParameters.Query(text).Replace("&amp;","&")+(hash<0?"":text.Substring(hash));
+            }
             draft.Url=text;
             return draft;
         }
         public HttpRequestMessage Build(){
             Uri uri;
             if(Url.Length>65519 || Url.IndexOfAny(new[]{'\r','\n','\0'})>=0 ||
-                !Uri.TryCreate(Url.Trim(),UriKind.Absolute,out uri) || (uri.Scheme!="http" && uri.Scheme!="https") ||
+                !Uri.TryCreate(Url.Split('#')[0].Trim(),UriKind.Absolute,out uri) || (uri.Scheme!="http" && uri.Scheme!="https") ||
                 string.IsNullOrWhiteSpace(uri.Host) || uri.UserInfo.Length>0)
                 throw new FormatException("请填写完整的 http:// 或 https:// 地址，认证信息请放在请求头中");
             if(!Methods.Contains(Method))throw new FormatException("不支持该请求方法");

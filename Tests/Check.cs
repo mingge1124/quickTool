@@ -411,6 +411,20 @@ namespace FlashKit {
             Check.Expect(page==HttpPage && http.Address.Text==sample && http.Query.Rows.Count==8 && !http.Busy && http.Last==null,"HTTP opens parameter table without sending");
             http.HandleKey(System.Windows.Input.Key.Escape,0);
             Check.Expect(page==ParamsPage && query.Text==sample,"HTTP returns to parameter tool");
+            query.Text="https://example.test/#/operation/game/gameIndex?a=1700000000000";
+            HostsClick("HTTP 调试");WaitFor(()=>false,100);
+            Check.Expect(page==HttpPage && http.Route.Root.IsVisible && http.Route.Rows.Count==1 &&
+                http.Route.Rows[0].Key=="a" && http.Route.Rows[0].Value=="1700000000000" &&
+                http.Query.Rows[0].Empty && !http.Busy,"HTTP opens hash route parameters directly from URL preview");
+            Shot("http-route");
+            using(var message=http.Snapshot().Build())
+                Check.Expect(message.RequestUri.AbsoluteUri=="https://example.test/","HTTP route is never part of the request URI");
+            http.MoveToForm();
+            Check.Expect(http.Payload.Text=="" && http.Snapshot().Method=="GET","HTTP route is not implicitly moved into a form");
+            http.Route.Transfer();
+            Check.Expect(http.Query.Root.IsVisible && !http.Route.Root.IsVisible && http.Query.Rows[0].Key=="a" &&
+                http.Address.Text=="https://example.test/?a=1700000000000#/operation/game/gameIndex","HTTP explicit route transfer keeps the front-end path");
+            http.HandleKey(System.Windows.Input.Key.Escape,0);
             query.Text="https://example.test";
             Check.Expect(parameterList==null,"link without query clears old result");
             Navigate(-1,"url a b");enter();
@@ -461,6 +475,20 @@ namespace FlashKit {
             http.Address.Text="https://example.test/path?word=%E4%B8%AD#frag";
             http.Query.Rows[0].Value="abc";
             Check.Expect(http.Address.Text=="https://example.test/path?word=abc#frag","HTTP query edit preserves hash");
+            http.ImportText("https://example.test/?tag=server#!/list?tag=a+b&tag=%2b&empty=&flag#end");
+            Check.Expect(http.Query.Root.IsVisible && http.Query.Rows.Count==1 && http.Route.Rows.Count==4 &&
+                http.Route.Rows[0].Value=="a b" && http.Route.Rows[1].Value=="+","HTTP isolates query and hashbang route duplicates");
+            http.Route.Rows[0].Enabled=false;
+            http.Route.Rows[2].Value="a&b";
+            http.Query.Rows[0].Value="new";
+            Check.Expect(http.Address.Text=="https://example.test/?tag=new#!/list?tag=%2b&empty=a%26b&flag#end","HTTP independent route and query edits preserve suffix and encoding");
+            http.Route.Transfer();
+            Check.Expect(http.Address.Text=="https://example.test/?tag=new&tag=%2b&empty=a%26b&flag#!/list#end" &&
+                http.Route.Rows.Count==1 && !http.Route.Rows[0].Enabled,"HTTP only checked route fields move to the query");
+            http.Route.Rows[0].Enabled=true;
+            Check.Expect(http.Address.Text.EndsWith("#!/list?tag=a+b#end"),"HTTP disabled route field can be restored");
+            http.Address.Text="https://example.test/#section?x=1";
+            Check.Expect(http.Route.Rows[0].Empty && http.Query.Rows[0].Empty && http.Query.Root.IsVisible,"HTTP ignores ordinary anchors");
             foreach(string invalid in new[]{"file:///C:/file","javascript:alert(1)","/relative","ftp://example.org"}){
                 try{using(new HttpDraft{Url=invalid}.Build()){}throw new Exception("invalid URI accepted");}catch(FormatException){}
             }
@@ -472,9 +500,9 @@ namespace FlashKit {
             try{
                 string url="http://127.0.0.1:"+((IPEndPoint)server.LocalEndpoint).Port+"/api/orders";
                 string json="{\"code\":0,\"message\":\"查询成功\",\"data\":[{\"id\":9007199254740993123,\"name\":\"测试订单\",\"quantity\":2}],\"total\":1}";
-                Navigate(-1,"http "+url+"?page=1&size=20&tag=one&tag=two&empty=&flag");enter();
+                Navigate(-1,"http "+url+"?page=1&size=20&tag=one&tag=two&empty=&flag#/view?client=private");enter();
                 WaitFor(()=>false,80);
-                Check.Expect(!server.Pending() && http.Query.Rows.Count==6,"HTTP no network before send");
+                Check.Expect(!server.Pending() && http.Query.Rows.Count==6 && http.Route.Rows[0].Key=="client","HTTP no network before send");
                 http.Query.Rows[3].Enabled=false;
                 var captured=Reply(server,"200 OK",json);
                 var task=http.Send();WaitFor(()=>task.IsCompleted && captured.IsCompleted,9000);
@@ -497,7 +525,7 @@ namespace FlashKit {
                     http.Last.Code==422 && http.Result.Text.Contains("参数不完整") && http.HistoryCount>=2,"HTTP JSON POST, custom header and error body");
                 WaitFor(()=>false,100);Shot("http-post");
                 http.History.SelectedIndex=2;
-                Check.Expect(http.Snapshot().Method=="GET" && http.Query.Rows.Count==5 && http.Last==null && !server.Pending(),"HTTP history restores GET without replaying");
+                Check.Expect(http.Snapshot().Method=="GET" && http.Query.Rows.Count==5 && http.Route.Rows[0].Value=="private" && http.Last==null && !server.Pending(),"HTTP history restores GET and route without replaying");
                 http.History.SelectedIndex=1;
                 Check.Expect(http.Snapshot().Method=="POST" && http.Payload.Text==post && http.Headers.Rows.Count==2 && !server.Pending(),"HTTP history restores POST with headers and body");
                 http.ImportText("curl "+url+" --data 'a=1&b=test+name'");

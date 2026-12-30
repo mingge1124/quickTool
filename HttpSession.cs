@@ -26,6 +26,26 @@ namespace FlashKit {
                 BodyType(2);Tab(2);
                 Message("参数已移至表单  ·  "+method.Text+(Address.Text==""?"  ·  请补充接口地址":""));
             }
+            int ParameterTab(){
+                return hasRoute && !Query.Rows.Any(r=>!r.Empty)?3:0;
+            }
+            void MoveToQuery(){
+                var selected=Route.Rows.Where(r=>r.Enabled && !r.Empty).ToList();
+                if(selected.Count==0){Message("请先勾选要转为查询参数的路由参数",true);return;}
+                var remaining=Route.Rows.Where(r=>!r.Enabled && !r.Empty).ToList();
+                var combined=Query.Rows.Where(r=>!r.Empty).Concat(selected).ToList();
+                syncing=true;
+                try{
+                    string url=HttpField.WithRouteQuery(Address.Text,"");
+                    Address.Text=HttpField.WithQuery(url,HttpField.Join(combined));
+                    Route.Load(remaining);
+                    Query.Load(combined);
+                    hasRoute=remaining.Count>0;
+                    Tab(0);
+                    Message("已将 "+selected.Count+" 项移到 # 前，发送前请确认接口地址");
+                }catch(UriFormatException){Message("参数包含无效字符",true);}
+                finally{syncing=false;}
+            }
             void ReadQuery(){
                 placeholder.Visibility=Address.Text.Length==0?Visibility.Visible:Visibility.Collapsed;
                 if(syncing)return;
@@ -35,17 +55,24 @@ namespace FlashKit {
                     int mark=url.IndexOf('?');
                     string fields=mark<0?"":url.Substring(mark+1);
                     Query.Load(HttpField.Parse(fields));
+                    Route.Load(HttpField.Parse(UrlParameters.RouteQuery(Address.Text)));
+                    bool hadRoute=hasRoute;
+                    hasRoute=Route.Rows.Any(r=>!r.Empty);
+                    int next=tab==0 || tab==3?ParameterTab():tab;
+                    if(hadRoute!=hasRoute || next!=tab)Tab(next);
                     if(url=="" && mark<0)Message("填入 HTTP 或 HTTPS 地址后发送");
                     else if(mark==0)Message("已载入参数，请在 ? 前输入接口地址");
+                    else if(hasRoute)Message("路由参数仅供前端使用，发送时只会使用 # 前的地址和查询参数");
                     else if(Address.Text.Contains("#"))Message("地址中 # 后的片段不会发送给服务器");
                     else Message("Ctrl + Enter 发送  ·  超时 30 秒  ·  不自动跟随重定向");
                 }finally{syncing=false;}
             }
-            void WriteQuery(){
+            void WriteQuery(bool route){
                 if(syncing)return;
                 syncing=true;
                 try{
-                    string updated=HttpField.WithQuery(Address.Text,HttpField.Join(Query.Rows));
+                    string updated=route?HttpField.WithRouteQuery(Address.Text,HttpField.Join(Route.Rows)):
+                        HttpField.WithQuery(Address.Text,HttpField.Join(Query.Rows));
                     Address.Text=updated;
                     Address.CaretIndex=0;Address.ScrollToHome();
                 }catch(UriFormatException){Message("参数包含无效字符",true);}
@@ -60,7 +87,7 @@ namespace FlashKit {
                     (text.StartsWith("http://",StringComparison.OrdinalIgnoreCase)||text.StartsWith("https://",StringComparison.OrdinalIgnoreCase))){
                     e.CancelCommand();Address.Text=text+Address.Text;Address.CaretIndex=0;return;
                 }
-                if(UrlParameters.Recognize(text,false) && !text.Contains("://") && !text.StartsWith("/")){
+                if(UrlParameters.Recognize(text,false) && !text.Contains("://") && !text.StartsWith("/") && !text.Contains("#")){
                     e.CancelCommand();
                     Address.Text=HttpField.WithQuery(Address.Text,UrlParameters.Query(text).Replace("&amp;","&"));
                 }
@@ -84,7 +111,7 @@ namespace FlashKit {
                 ReadQuery();
                 Headers.Load(draft.Headers);
                 Payload.Text=draft.Body;
-                BodyType(draft.Kind);Tab(kind==0?0:2);
+                BodyType(draft.Kind);Tab(kind==0?ParameterTab():2);
                 Last=null;ShowResponse(0);metrics.Text="等待发送";metrics.Foreground=B(Muted);
                 Address.Focus();
             }

@@ -38,6 +38,15 @@ namespace FlashKit {
         static readonly Regex Web=new Regex(@"^(?:https?:)?//[^/?#\s]+",RegexOptions.IgnoreCase);
         static readonly Regex Assignment=new Regex(@"^[\p{L}\p{N}_~.$%+\[\]-]+=",RegexOptions.CultureInvariant);
 
+        public static string RouteQuery(string url) {
+            int hash=url.IndexOf('#');
+            if(hash<0)return "";
+            string route=url.Substring(hash+1).Split('#')[0];
+            if(!route.StartsWith("/",StringComparison.Ordinal) && !route.StartsWith("!/",StringComparison.Ordinal))return "";
+            int question=route.IndexOf('?');
+            return question<0?"":route.Substring(question+1);
+        }
+
         // Extract the query before decoding, so nested URLs, %26 and %3D remain in their field.
         public static string Query(string input) {
             string text=input.Trim();
@@ -47,14 +56,7 @@ namespace FlashKit {
             if(Assignment.IsMatch(main.TrimStart('&')) || main.StartsWith("="))return main;
             int question=main.IndexOf('?');
             if(question>=0)return main.Substring(question+1);
-            if(hash>=0 && (Web.IsMatch(main) || main=="")){
-                string fragment=text.Substring(hash+1);
-                if(fragment.StartsWith("/") || fragment.StartsWith("!/")){
-                    int q=fragment.IndexOf('?');
-                    if(q>=0)return fragment.Substring(q+1).Split('#')[0];
-                }
-            }
-            if(Web.IsMatch(main))return "";
+            if(Web.IsMatch(main) || main=="")return RouteQuery(text);
             return main;
         }
         public static bool Recognize(string input,bool automatic) {

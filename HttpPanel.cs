@@ -22,7 +22,8 @@ namespace FlashKit {
             public readonly ComboBox History=SelectBox(218);
             readonly List<HttpDraft> recent=new List<HttpDraft>();
             public readonly TextBox Address=Input(16);
-            public readonly FieldTable Query=new FieldTable(false),Headers=new FieldTable(true);
+            public readonly FieldTable Query=new FieldTable(FieldKind.Query),Headers=new FieldTable(FieldKind.Header),
+                Route=new FieldTable(FieldKind.Route);
             public readonly TextEditor Payload=Editor(false),Result=Editor(true);
             readonly TextBlock fullLabel=Text("全屏  F11",14,Blue,true),status=Text("",14,Muted);
             readonly TextBlock metrics=Text("",14,Muted,true),sendLabel=Text("发送",15,"White",true);
@@ -32,7 +33,7 @@ namespace FlashKit {
             readonly Button send,copy,format,create,import;
             CancellationTokenSource pending;
             int tab,kind,view;
-            bool syncing,active;
+            bool syncing,active,hasRoute;
             public bool Full {get;private set;}
             public bool FromParameters;
             public HttpResult Last {get;private set;}
@@ -88,7 +89,8 @@ namespace FlashKit {
                 for(int i=0;i<names.Length;i++){
                     int n=i;
                     var b=Add(panel,Click(Text(names[i],14,n==selected?Blue:Muted,true),()=>select(n),n==selected?Mist:"Transparent",Mist),3);
-                    b.Padding=new Thickness(12,0,12,0);b.Height=34;
+                    double padding=names.Length==4?8:12;
+                    b.Padding=new Thickness(padding,0,padding,0);b.Height=34;
                     System.Windows.Automation.AutomationProperties.SetName(b,names[i]);
                 }
             }
@@ -136,8 +138,10 @@ namespace FlashKit {
                 Address.LostKeyboardFocus+=delegate{urlBox.BorderBrush=B("#D7E1F0");};
                 Address.TextChanged+=delegate{ReadQuery();};
                 DataObject.AddPastingHandler(Address,PasteUrl);
-                Query.Changed=WriteQuery;
-                Query.MoveToForm=MoveToForm;
+                Query.Changed=()=>WriteQuery(false);
+                Route.Changed=()=>WriteQuery(true);
+                Query.Transfer=MoveToForm;
+                Route.Transfer=MoveToQuery;
                 var work=Add(root,new Grid{Margin=new Thickness(20,0,20,0)});Grid.SetRow(work,2);
                 work.ColumnDefinitions.Add(new ColumnDefinition{MinWidth=370});
                 work.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(16)});
@@ -151,7 +155,7 @@ namespace FlashKit {
                 var requestTop=Add(request,new DockPanel{Margin=new Thickness(12,0,12,0)});
                 Add(requestTop,Text("请求",16,Ink,true));
                 Add(requestTop,tabs,12);
-                foreach(var pane in new[]{Query.Root,Headers.Root,body})Grid.SetRow(Add(request,pane),1);
+                foreach(var pane in new[]{Query.Root,Headers.Root,body,Route.Root})Grid.SetRow(Add(request,pane),1);
                 Rows(body,48,34,0);
                 var bodyBar=Add(body,new DockPanel{Margin=new Thickness(10,0,12,0)});
                 format=Add(bodyBar,Btn("格式化",FormatBody,78));format.Height=32;DockPanel.SetDock(format,Dock.Right);
@@ -175,8 +179,9 @@ namespace FlashKit {
             }
             void Tab(int index){
                 tab=index;
-                Tabs(tabs,new[]{"查询参数","请求头","请求体"},tab,Tab);
+                Tabs(tabs,hasRoute?new[]{"查询参数","请求头","请求体","路由参数"}:new[]{"查询参数","请求头","请求体"},tab,Tab);
                 Query.Root.Visibility=tab==0?Visibility.Visible:Visibility.Collapsed;
+                Route.Root.Visibility=tab==3?Visibility.Visible:Visibility.Collapsed;
                 Headers.Root.Visibility=tab==1?Visibility.Visible:Visibility.Collapsed;
                 body.Visibility=tab==2?Visibility.Visible:Visibility.Collapsed;
             }

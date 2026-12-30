@@ -9,6 +9,7 @@ using System.Windows.Media;
 
 namespace FlashKit {
     partial class Shell {
+        enum FieldKind { Query, Header, Route }
         sealed class FieldTable {
             static readonly DataTemplate Template=(DataTemplate)XamlReader.Parse(@"
 <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
@@ -28,7 +29,7 @@ namespace FlashKit {
      </Style.Triggers>
     </Style>
    </Grid.Resources>
-   <CheckBox Name='enabled' IsChecked='{Binding Enabled,Mode=TwoWay}' HorizontalAlignment='Center' VerticalAlignment='Center' ToolTip='勾选后随请求发送' Cursor='Hand'>
+   <CheckBox Name='enabled' IsChecked='{Binding Enabled,Mode=TwoWay}' HorizontalAlignment='Center' VerticalAlignment='Center' ToolTip='启用或停用此行' Cursor='Hand'>
     <CheckBox.Template>
      <ControlTemplate TargetType='CheckBox'>
       <Border Padding='4' Background='Transparent'>
@@ -65,20 +66,21 @@ namespace FlashKit {
             public readonly ObservableCollection<HttpField> Rows=new ObservableCollection<HttpField>();
             readonly ListBox list;
             readonly TextBlock count;
-            readonly string noun;
+            readonly FieldKind kind;
             public Action Changed;
-            public Action MoveToForm;
-            public FieldTable(bool headers){
-                noun=headers?"请求头":"参数";
+            public Action Transfer;
+            public FieldTable(FieldKind kind){
+                this.kind=kind;
+                bool headers=kind==FieldKind.Header,route=kind==FieldKind.Route;
                 Root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(46)});
                 Root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(34)});
                 Root.RowDefinitions.Add(new RowDefinition());
                 var bar=Add(Root,new DockPanel{Margin=new Thickness(14,0,12,0)});
-                var add=Add(bar,Btn("＋ 添加"+noun,Append,110));add.Height=30;DockPanel.SetDock(add,Dock.Right);
+                var add=Add(bar,Btn(headers?"＋ 添加请求头":"＋ 添加参数",Append,headers?110:96));add.Height=30;DockPanel.SetDock(add,Dock.Right);
                 if(!headers){
-                    var form=Add(bar,Btn("转为表单",()=>MoveToForm(),90));form.Height=30;
-                    form.Margin=new Thickness(0,0,8,0);DockPanel.SetDock(form,Dock.Right);
-                    form.ToolTip="将 URL 查询参数移到表单请求体，GET 或 HEAD 将切换为 POST";
+                    var transfer=Add(bar,Btn(route?"转为查询参数":"转为表单",()=>Transfer(),route?108:90));transfer.Height=30;
+                    transfer.Margin=new Thickness(0,0,8,0);DockPanel.SetDock(transfer,Dock.Right);
+                    transfer.ToolTip=route?"将勾选的路由参数移到 # 前，发送请求时会带上这些参数":"将 URL 查询参数移到表单请求体，GET 或 HEAD 将切换为 POST";
                 }
                 count=Add(bar,Text("",13,Muted));
                 var head=Add(Root,new Grid{Background=B(Snow)});Grid.SetRow(head,1);
@@ -105,8 +107,9 @@ namespace FlashKit {
                 Load(Enumerable.Empty<HttpField>());
             }
             void Notify(){
-                count.Text="已启用 "+Rows.Count(r=>r.Enabled && !r.Empty)+" 项  ·  "+
-                    (noun=="参数"?"与 URL 同步":"仅发送已勾选的请求头");
+                int enabled=Rows.Count(r=>r.Enabled && !r.Empty);
+                count.Text=kind==FieldKind.Route?"路由 "+enabled+" 项  ·  不发送":
+                    "已启用 "+enabled+" 项  ·  "+(kind==FieldKind.Query?"与 URL 同步":"仅发送已勾选的请求头");
                 if(Changed!=null)Changed();
             }
             void Append(){
