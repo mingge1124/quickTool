@@ -20,6 +20,7 @@ namespace FlashKit {
         public bool Google;
         public bool DoubleAltEnabled=true;
         public bool PreviewUrlParameters=true;
+        public int MarkdownSpacing=MarkdownPdf.DefaultSpacing;
         public List<string> Paths=new List<string>();
         public List<string> Recent=new List<string>();
     }

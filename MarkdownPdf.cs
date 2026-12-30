@@ -8,6 +8,7 @@ using System.Threading;
 
 namespace FlashKit {
     static class MarkdownPdf {
+        public const int DefaultSpacing=25,StandardSpacing=75;
         const int MaxBytes=4*1024*1024;
         public static string Read(string path) {
             var extension=Path.GetExtension(path).ToLowerInvariant();
@@ -30,15 +31,16 @@ namespace FlashKit {
         static string Encode(string value) {
             return Convert.ToBase64String(Encoding.UTF8.GetBytes(value));
         }
-        static string Html(string text,string source,string title,bool compact) {
+        static string Html(string text,string source,string title,int spacing) {
             string root="";
             if(!string.IsNullOrEmpty(source)){
                 var location=new Uri(Path.GetFullPath(source));
                 if(!location.IsUnc)root=new Uri(location,".").AbsoluteUri;
             }
+            double factor=(Math.Max(0,Math.Min(100,spacing))-DefaultSpacing)/(double)(StandardSpacing-DefaultSpacing);
             // Base64 keeps Markdown, file names and paths out of the HTML/JS syntax.
             return Resource("markdown-print.html").Replace("@@NONCE@@",Guid.NewGuid().ToString("N"))
-                .Replace("@@COMPACT@@",compact?"all":"not all")
+                .Replace("@@SPACING@@",factor.ToString(System.Globalization.CultureInfo.InvariantCulture))
                 .Replace("@@ROOT@@",Encode(root)).Replace("@@TITLE@@",Encode(title))
                 .Replace("@@MD@@",Encode(text)).Replace("@@LIB@@",Resource("markdown-it.js"));
         }
@@ -81,12 +83,12 @@ namespace FlashKit {
                 Thread.Sleep(150);
             }
         }
-        static void Render(string text,string source,string title,bool compact,Action<string> consume) {
+        static void Render(string text,string source,string title,int spacing,Action<string> consume) {
             if(string.IsNullOrWhiteSpace(text))throw new InvalidDataException("请先打开文件或输入 Markdown");
             if(Encoding.UTF8.GetByteCount(text)>MaxBytes)throw new InvalidDataException("Markdown 内容不能超过 4 MB");
             var browsers=Browsers();
             if(browsers.Length==0)throw new IOException("未找到 Microsoft Edge 或 Google Chrome，请先安装其中一个浏览器");
-            string html=Html(text,source,title,compact);
+            string html=Html(text,source,title,spacing);
             foreach(string browser in browsers){
                 string work=Path.Combine(Path.GetTempPath(),"FlashKit-print-"+Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(work);
@@ -103,18 +105,18 @@ namespace FlashKit {
                 } finally {Clean(work);}
             }
         }
-        public static byte[] Preview(string text,string source,bool compact) {
+        public static byte[] Preview(string text,string source,int spacing) {
             byte[] bytes=null;
-            Render(text,source,"Markdown",compact,pdf=>bytes=File.ReadAllBytes(pdf));
+            Render(text,source,"Markdown",spacing,pdf=>bytes=File.ReadAllBytes(pdf));
             return bytes;
         }
-        public static void Export(string text,string source,string destination,bool compact=true) {
+        public static void Export(string text,string source,string destination,int spacing=DefaultSpacing) {
             if(!string.Equals(Path.GetExtension(destination),".pdf",StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("请使用 .pdf 文件扩展名");
             bool overwrite=File.Exists(destination);
             string staged=Path.Combine(Path.GetDirectoryName(destination),Guid.NewGuid().ToString("N")+".tmp");
             try {
-                Render(text,source,Path.GetFileNameWithoutExtension(destination),compact,pdf=>File.Copy(pdf,staged));
+                Render(text,source,Path.GetFileNameWithoutExtension(destination),spacing,pdf=>File.Copy(pdf,staged));
                 if(overwrite)File.Replace(staged,destination,null);
                 else File.Move(staged,destination);
             } finally {if(File.Exists(staged))File.Delete(staged);}

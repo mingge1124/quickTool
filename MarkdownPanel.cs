@@ -5,7 +5,9 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Microsoft.Win32;
 
 namespace FlashKit {
@@ -22,9 +24,12 @@ namespace FlashKit {
             public int Mode {get;private set;}
             public bool Full {get;private set;}
             public readonly TextBox Editor=Input(15);
-            public readonly CheckBox Compact=new CheckBox{Content="紧凑排版",IsChecked=true,FontSize=14,
-                VerticalAlignment=VerticalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center,
-                Foreground=B(Ink),ToolTip="缩小页边距、段落间距和表格行高，保留正文字号。取消勾选可恢复标准排版。"};
+            public readonly Slider Spacing=new Slider{Minimum=0,Maximum=100,Width=164,
+                TickFrequency=1,IsSnapToTickEnabled=true,IsMoveToPointEnabled=true,
+                SmallChange=1,LargeChange=10,VerticalAlignment=VerticalAlignment.Center,
+                ToolTip="调整页边距、行距、段落间距和表格行高。可用左右方向键微调。"};
+            readonly StackPanel spacingBar=Stack(true);
+            readonly DispatcherTimer saveSpacing=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(600)};
             readonly Button open,paste,clear,save,view,locate;
             readonly TextBlock filename,status,hint;
             string source,output;
@@ -58,9 +63,8 @@ namespace FlashKit {
                 paste=Add(toolbar,Btn("粘贴",Paste,72),10);
                 save=Add(toolbar,Btn("导出 PDF",Save,110,true),10);DockPanel.SetDock(save,Dock.Right);
                 clear=Add(toolbar,Btn("清空",()=>SetText("",""),72),10);DockPanel.SetDock(clear,Dock.Right);
-                DockPanel.SetDock(Add(toolbar,Compact,16),Dock.Right);
-                Compact.Checked+=delegate{Reset();Schedule();};
-                Compact.Unchecked+=delegate{Reset();Schedule();};
+                DockPanel.SetDock(Add(toolbar,spacingBar,12),Dock.Right);
+                BuildSpacingBar();
                 filename=Add(toolbar,Text("",14,Muted),16);
                 Grid.SetRow(Add(panel,workspace),2);
                 workspace.ColumnDefinitions.Add(new ColumnDefinition());workspace.ColumnDefinitions.Add(new ColumnDefinition());
@@ -102,6 +106,69 @@ namespace FlashKit {
                 };
                 Mode=1;Reset();
             }
+            void BuildSpacingBar(){
+                Add(spacingBar,Text("紧凑",13,Muted));
+                Add(spacingBar,Spacing,8);
+                Spacing.Template=(ControlTemplate)XamlReader.Parse(@"
+<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
+                 xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Slider'>
+  <Grid Height='28' Background='Transparent' Cursor='Hand'>
+    <Grid.Resources>
+      <ControlTemplate x:Key='bar' TargetType='RepeatButton'>
+        <Border Background='Transparent'>
+          <Border Height='4' Background='{TemplateBinding Background}' CornerRadius='2'/>
+        </Border>
+      </ControlTemplate>
+    </Grid.Resources>
+    <Track x:Name='PART_Track'>
+      <Track.DecreaseRepeatButton>
+        <RepeatButton Template='{StaticResource bar}' Background='#375FE9' Focusable='False' Command='Slider.DecreaseLarge'/>
+      </Track.DecreaseRepeatButton>
+      <Track.Thumb>
+        <Thumb Width='16'>
+          <Thumb.Template>
+            <ControlTemplate TargetType='Thumb'>
+              <Grid Background='Transparent'><Ellipse Height='16' Fill='White' Stroke='#375FE9' StrokeThickness='3'/></Grid>
+            </ControlTemplate>
+          </Thumb.Template>
+        </Thumb>
+      </Track.Thumb>
+      <Track.IncreaseRepeatButton>
+        <RepeatButton Template='{StaticResource bar}' Background='#DCE3F3' Focusable='False' Command='Slider.IncreaseLarge'/>
+      </Track.IncreaseRepeatButton>
+    </Track>
+  </Grid>
+</ControlTemplate>");
+                Add(spacingBar,Text("宽松",13,Muted),8);
+                System.Windows.Automation.AutomationProperties.SetName(Spacing,"排版间距");
+                Spacing.Value=owner.pref.MarkdownSpacing;
+                var value=Text("",14,Blue,true);
+                var presets=new ContextMenu{Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
+                var choose=Add(spacingBar,Click(value,()=>presets.IsOpen=true,Mist,"#DCE6FF","选择排版间距"),10);
+                choose.Width=62;choose.Height=32;presets.PlacementTarget=choose;
+                foreach(int level in new[]{0,MarkdownPdf.DefaultSpacing,50,MarkdownPdf.StandardSpacing,100}){
+                    int target=level;
+                    string label=level==0?"最紧凑":level==MarkdownPdf.DefaultSpacing?"紧凑（默认）":level==50?"适中":level==MarkdownPdf.StandardSpacing?"标准":"最宽松";
+                    var item=new MenuItem{Header=level+"   "+label};
+                    item.Click+=delegate{Spacing.Value=target;};
+                    presets.Items.Add(item);
+                }
+                Action update=()=>value.Text=((int)Spacing.Value)+"  ▾";
+                update();
+                Spacing.ValueChanged+=delegate{
+                    update();Reset();Schedule();
+                    saveSpacing.Stop();saveSpacing.Start();
+                };
+                saveSpacing.Tick+=delegate{SaveSpacing();};
+                owner.Closed+=delegate{SaveSpacing();};
+            }
+            void SaveSpacing(){
+                saveSpacing.Stop();
+                int level=(int)Spacing.Value;
+                if(owner.pref.MarkdownSpacing==level)return;
+                owner.pref.MarkdownSpacing=level;
+                owner.SavePref();
+            }
             public void Show(){
                 owner.OpenEditor(panel,1280,900);
                 active=true;fullText.Text="全屏  F11";
@@ -109,10 +176,11 @@ namespace FlashKit {
                 Schedule(true);
             }
             public void Hide(){
+                SaveSpacing();
                 active=Full=false;Preview.Schedule("",null);
             }
             void Schedule(bool reset=false){
-                if(active && Mode!=0)Preview.Schedule(Editor.Text,source,reset,Compact.IsChecked==true);
+                if(active && Mode!=0)Preview.Schedule(Editor.Text,source,reset,(int)Spacing.Value);
             }
             public void SetMode(int mode){
                 bool wasHidden=Mode==0;
@@ -194,12 +262,12 @@ namespace FlashKit {
             }
             public async Task ExportTo(string destination){
                 string text=Editor.Text,path=source;
-                bool compact=Compact.IsChecked==true;
+                int spacing=(int)Spacing.Value;
                 Reset();Message("正在本地排版并生成 PDF…");
                 busy=Editor.IsReadOnly=true;
-                Compact.IsEnabled=open.IsEnabled=paste.IsEnabled=clear.IsEnabled=save.IsEnabled=false;
+                spacingBar.IsEnabled=open.IsEnabled=paste.IsEnabled=clear.IsEnabled=save.IsEnabled=false;
                 try {
-                    await Task.Run(()=>MarkdownPdf.Export(text,path,destination,compact));
+                    await Task.Run(()=>MarkdownPdf.Export(text,path,destination,spacing));
                     output=destination;
                     Message("已导出  "+Path.GetFileName(output));
                     status.ToolTip=output;
@@ -207,7 +275,7 @@ namespace FlashKit {
                 } catch(Exception ex){Message("导出失败："+ex.Message,true);}
                 finally{
                     busy=Editor.IsReadOnly=false;
-                    Compact.IsEnabled=open.IsEnabled=paste.IsEnabled=clear.IsEnabled=save.IsEnabled=true;
+                    spacingBar.IsEnabled=open.IsEnabled=paste.IsEnabled=clear.IsEnabled=save.IsEnabled=true;
                 }
             }
             void Reveal(bool folder){

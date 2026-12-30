@@ -4,68 +4,64 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src file: data:; style-src 'unsafe-inline'; script-src 'nonce-@@NONCE@@'; base-uri 'none'">
 <title>FLASHKIT_RENDER_FAILED</title>
 <style>
+/* The old compact and standard layouts are the endpoints of the interpolation
+   at 25 and 75 on the slider. Allow extra adjustment beyond both. */
+:root { --spacing: @@SPACING@@ }
 @page {
   size: A4;
-  margin: 18mm 17mm 20mm;
+  margin: calc(12mm + 6mm * @@SPACING@@) calc(13mm + 4mm * @@SPACING@@) calc(14mm + 6mm * @@SPACING@@);
   @bottom-center { content: counter(page); font: 9pt "Segoe UI"; color: #718096 }
 }
 body {
   margin: 0;
   color: #202c40;
-  font: 10.5pt/1.72 "Segoe UI", "Microsoft YaHei", sans-serif;
+  font: 10.5pt "Segoe UI", "Microsoft YaHei", sans-serif;
+  line-height: calc(1.48 + .24 * var(--spacing));
   overflow-wrap: anywhere;
   -webkit-print-color-adjust: exact;
 }
 h1, h2, h3, h4, h5, h6 {
   color: #172545;
-  line-height: 1.4;
-  margin: 1.3em 0 .5em;
+  line-height: calc(1.3 + .1 * var(--spacing));
+  margin: calc(.8em + .5em * var(--spacing)) 0 calc(.32em + .18em * var(--spacing));
   break-after: avoid;
   break-inside: avoid;
 }
-h1 { font-size: 18pt; padding-bottom: .75em; border-bottom: 1px solid #ddd }
+h1 { font-size: 18pt; padding-bottom: calc(.4em + .35em * var(--spacing)); border-bottom: 1px solid #ddd }
 main > h1:first-child { text-align: center }
 h2 { font-size: 15pt }
 h3 { font-size: 12.5pt }
 h4, h5, h6 { font-size: 11pt }
-p, pre, ul, ol, table, blockquote { margin: 0 0 .95em }
+p, pre, ul, ol, table, blockquote { margin: 0 0 calc(.52em + .43em * var(--spacing)) }
 p { orphans: 2; widows: 2 }
 ul, ol { padding-left: 1.65em }
-li > p, li > ul, li > ol { margin-bottom: .2em }
+li > p, li > ul, li > ol { margin-bottom: calc(.1em + .1em * var(--spacing)) }
 a { color: #247bdc; text-decoration: none }
-blockquote { border-left: 3px solid #6b87df; background: #f3f7ff; padding: .65em 1em; color: #405375 }
+blockquote, pre { padding: calc(.4em + .25em * var(--spacing)) calc(.75em + .25em * var(--spacing)) }
+blockquote { border-left: 3px solid #6b87df; background: #f3f7ff; color: #405375 }
 blockquote > :last-child { margin-bottom: 0 }
-hr { border: 0; border-top: 1px solid #ced8e9; margin: 1.5em 0 }
+hr { border: 0; border-top: 1px solid #ced8e9; margin: calc(.8em + .7em * var(--spacing)) 0 }
 code { font-family: Consolas, "Microsoft YaHei", monospace; font-size: 10pt }
 :not(pre) > code {
   color: #e32646; background: #f6f6f6; border: 1px solid #ddd; border-radius: 3px;
-  padding: .12em .38em; line-height: 1.9; box-decoration-break: clone;
+  padding: calc(.04em + .08em * var(--spacing)) calc(.28em + .1em * var(--spacing));
+  line-height: calc(1.55 + .35 * var(--spacing)); box-decoration-break: clone;
 }
 pre {
-  background: #f4f6fa; border: 1px solid #dce3ef; border-radius: 5px; padding: .75em 1em;
+  background: #f4f6fa; border: 1px solid #dce3ef; border-radius: 5px;
+  line-height: calc(1.36 + .36 * var(--spacing));
   white-space: pre-wrap; word-break: break-all; tab-size: 4; box-decoration-break: clone;
 }
 pre code { background: transparent; padding: 0 }
-table { width: 100%; border-collapse: collapse; font-size: 10pt }
+table { width: 100%; border-collapse: collapse; font-size: 10pt; line-height: calc(1.38 + .34 * var(--spacing)) }
 thead { display: table-header-group; background: #409eff; color: white }
 tr { break-inside: avoid }
-th, td { border: 1px solid #ddd; text-align: left; padding: .38em .7em }
+th, td {
+  border: 1px solid #ddd; text-align: left;
+  padding: max(.09em, .15em + .23em * var(--spacing)) calc(.55em + .15em * var(--spacing));
+}
 img { max-width: 100%; max-height: 235mm; object-fit: contain; break-inside: avoid }
 main > :first-child { margin-top: 0 }
-</style>
-<style media="@@COMPACT@@">
-@page { margin: 12mm 13mm 14mm }
-body { line-height: 1.48 }
-h1, h2, h3, h4, h5, h6 { margin: .8em 0 .32em; line-height: 1.3 }
-h1 { padding-bottom: .4em }
-p, pre, ul, ol, table, blockquote { margin-bottom: .52em }
-li > p, li > ul, li > ol { margin-bottom: .1em }
-blockquote, pre { padding: .4em .75em }
-hr { margin: .8em 0 }
-:not(pre) > code { padding: .04em .28em; line-height: 1.55 }
-pre { line-height: 1.36 }
-table { line-height: 1.38 }
-th, td { padding: .15em .55em }
 </style>
 <main></main>
 <script nonce="@@NONCE@@">

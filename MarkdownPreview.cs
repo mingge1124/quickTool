@@ -44,7 +44,8 @@ namespace FlashKit {
             PdfDocument document;
             double pageWidth,pageHeight,zoom;
             int revision;
-            bool rendering,pending,compact;
+            bool rendering,pending;
+            int spacing;
             string text,source;
             public int Count {get{return document==null?0:(int)document.PageCount;}}
             public bool Ready {get{return !pending && !rendering && visible.Count!=0 && visible.Values.All(i=>i.Source!=null);}}
@@ -82,8 +83,8 @@ namespace FlashKit {
                 pages.Width=pages.Height=0;state.Text="";percent.Text="适宽";
                 empty.Text=message;scroll.ScrollToHome();
             }
-            public void Schedule(string value,string path,bool reset=false,bool compactLayout=true){
-                compact=compactLayout;
+            public void Schedule(string value,string path,bool reset=false,int layoutSpacing=MarkdownPdf.DefaultSpacing){
+                spacing=layoutSpacing;
                 ++revision;delay.Stop();pending=false;text=value;source=path;
                 if(string.IsNullOrWhiteSpace(value)){Clear("输入 Markdown 后自动预览");return;}
                 if(reset || document==null)Clear("正在排版…");
@@ -95,10 +96,10 @@ namespace FlashKit {
                 if(rendering || !pending)return;
                 int id=revision;
                 string value=text,path=source;
-                bool compactLayout=compact;
+                int layoutSpacing=spacing;
                 pending=false;rendering=true;
                 try {
-                    var bytes=await Task.Run(()=>MarkdownPdf.Preview(value,path,compactLayout));
+                    var bytes=await Task.Run(()=>MarkdownPdf.Preview(value,path,layoutSpacing));
                     if(id!=revision)return;
                     var stream=new InMemoryRandomAccessStream();
                     using(var writer=new DataWriter(stream)){
