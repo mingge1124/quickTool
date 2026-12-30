@@ -30,7 +30,7 @@ namespace FlashKit {
         static string Encode(string value) {
             return Convert.ToBase64String(Encoding.UTF8.GetBytes(value));
         }
-        static string Html(string text,string source,string title) {
+        static string Html(string text,string source,string title,bool compact) {
             string root="";
             if(!string.IsNullOrEmpty(source)){
                 var location=new Uri(Path.GetFullPath(source));
@@ -38,6 +38,7 @@ namespace FlashKit {
             }
             // Base64 keeps Markdown, file names and paths out of the HTML/JS syntax.
             return Resource("markdown-print.html").Replace("@@NONCE@@",Guid.NewGuid().ToString("N"))
+                .Replace("@@COMPACT@@",compact?"all":"not all")
                 .Replace("@@ROOT@@",Encode(root)).Replace("@@TITLE@@",Encode(title))
                 .Replace("@@MD@@",Encode(text)).Replace("@@LIB@@",Resource("markdown-it.js"));
         }
@@ -80,12 +81,12 @@ namespace FlashKit {
                 Thread.Sleep(150);
             }
         }
-        static void Render(string text,string source,string title,Action<string> consume) {
+        static void Render(string text,string source,string title,bool compact,Action<string> consume) {
             if(string.IsNullOrWhiteSpace(text))throw new InvalidDataException("请先打开文件或输入 Markdown");
             if(Encoding.UTF8.GetByteCount(text)>MaxBytes)throw new InvalidDataException("Markdown 内容不能超过 4 MB");
             var browsers=Browsers();
             if(browsers.Length==0)throw new IOException("未找到 Microsoft Edge 或 Google Chrome，请先安装其中一个浏览器");
-            string html=Html(text,source,title);
+            string html=Html(text,source,title,compact);
             foreach(string browser in browsers){
                 string work=Path.Combine(Path.GetTempPath(),"FlashKit-print-"+Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(work);
@@ -102,18 +103,18 @@ namespace FlashKit {
                 } finally {Clean(work);}
             }
         }
-        public static byte[] Preview(string text,string source) {
+        public static byte[] Preview(string text,string source,bool compact) {
             byte[] bytes=null;
-            Render(text,source,"Markdown",pdf=>bytes=File.ReadAllBytes(pdf));
+            Render(text,source,"Markdown",compact,pdf=>bytes=File.ReadAllBytes(pdf));
             return bytes;
         }
-        public static void Export(string text,string source,string destination) {
+        public static void Export(string text,string source,string destination,bool compact=true) {
             if(!string.Equals(Path.GetExtension(destination),".pdf",StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("请使用 .pdf 文件扩展名");
             bool overwrite=File.Exists(destination);
             string staged=Path.Combine(Path.GetDirectoryName(destination),Guid.NewGuid().ToString("N")+".tmp");
             try {
-                Render(text,source,Path.GetFileNameWithoutExtension(destination),pdf=>File.Copy(pdf,staged));
+                Render(text,source,Path.GetFileNameWithoutExtension(destination),compact,pdf=>File.Copy(pdf,staged));
                 if(overwrite)File.Replace(staged,destination,null);
                 else File.Move(staged,destination);
             } finally {if(File.Exists(staged))File.Delete(staged);}

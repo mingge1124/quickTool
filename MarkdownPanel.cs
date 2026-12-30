@@ -22,6 +22,9 @@ namespace FlashKit {
             public int Mode {get;private set;}
             public bool Full {get;private set;}
             public readonly TextBox Editor=Input(15);
+            public readonly CheckBox Compact=new CheckBox{Content="紧凑排版",IsChecked=true,FontSize=14,
+                VerticalAlignment=VerticalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center,
+                Foreground=B(Ink),ToolTip="缩小页边距、段落间距和表格行高，保留正文字号。取消勾选可恢复标准排版。"};
             readonly Button open,paste,clear,save,view,locate;
             readonly TextBlock filename,status,hint;
             string source,output;
@@ -55,6 +58,9 @@ namespace FlashKit {
                 paste=Add(toolbar,Btn("粘贴",Paste,72),10);
                 save=Add(toolbar,Btn("导出 PDF",Save,110,true),10);DockPanel.SetDock(save,Dock.Right);
                 clear=Add(toolbar,Btn("清空",()=>SetText("",""),72),10);DockPanel.SetDock(clear,Dock.Right);
+                DockPanel.SetDock(Add(toolbar,Compact,16),Dock.Right);
+                Compact.Checked+=delegate{Reset();Schedule();};
+                Compact.Unchecked+=delegate{Reset();Schedule();};
                 filename=Add(toolbar,Text("",14,Muted),16);
                 Grid.SetRow(Add(panel,workspace),2);
                 workspace.ColumnDefinitions.Add(new ColumnDefinition());workspace.ColumnDefinitions.Add(new ColumnDefinition());
@@ -106,7 +112,7 @@ namespace FlashKit {
                 active=Full=false;Preview.Schedule("",null);
             }
             void Schedule(bool reset=false){
-                if(active && Mode!=0)Preview.Schedule(Editor.Text,source,reset);
+                if(active && Mode!=0)Preview.Schedule(Editor.Text,source,reset,Compact.IsChecked==true);
             }
             public void SetMode(int mode){
                 bool wasHidden=Mode==0;
@@ -188,11 +194,12 @@ namespace FlashKit {
             }
             public async Task ExportTo(string destination){
                 string text=Editor.Text,path=source;
+                bool compact=Compact.IsChecked==true;
                 Reset();Message("正在本地排版并生成 PDF…");
                 busy=Editor.IsReadOnly=true;
-                open.IsEnabled=paste.IsEnabled=clear.IsEnabled=save.IsEnabled=false;
+                Compact.IsEnabled=open.IsEnabled=paste.IsEnabled=clear.IsEnabled=save.IsEnabled=false;
                 try {
-                    await Task.Run(()=>MarkdownPdf.Export(text,path,destination));
+                    await Task.Run(()=>MarkdownPdf.Export(text,path,destination,compact));
                     output=destination;
                     Message("已导出  "+Path.GetFileName(output));
                     status.ToolTip=output;
@@ -200,7 +207,7 @@ namespace FlashKit {
                 } catch(Exception ex){Message("导出失败："+ex.Message,true);}
                 finally{
                     busy=Editor.IsReadOnly=false;
-                    open.IsEnabled=paste.IsEnabled=clear.IsEnabled=save.IsEnabled=true;
+                    Compact.IsEnabled=open.IsEnabled=paste.IsEnabled=clear.IsEnabled=save.IsEnabled=true;
                 }
             }
             void Reveal(bool folder){
