@@ -52,6 +52,7 @@ namespace FlashKit {
                 case "settings":path="M10 2H14L14.8 4.5L17.1 5.8L19.6 5.3L21.6 8.8L19.8 10.7V13.3L21.6 15.2L19.6 18.7L17.1 18.2L14.8 19.5L14 22H10L9.2 19.5L6.9 18.2L4.4 18.7L2.4 15.2L4.2 13.3V10.7L2.4 8.8L4.4 5.3L6.9 5.8L9.2 4.5Z M15.5 12A3.5 3.5 0 1 1 8.5 12A3.5 3.5 0 1 1 15.5 12";break;
                 case "copy":path="M10 8H19Q21 8 21 10V19Q21 21 19 21H10Q8 21 8 19V10Q8 8 10 8Z M15.5 5V4Q15.5 2.5 14 2.5H5Q3 2.5 3 4.5V14Q3 16 5 16H5.5";break;
                 case "plus":path="M12 4V20M4 12H20";break;
+                case "fitWidth":path="M2 5V19M22 5V19M5 12H19M9 8L5 12L9 16M15 8L19 12L15 16";break;
                 case "swap":path="M3 8H20L15 3M21 16H4L9 21";break;
                 case "check":path="M4 12L10 18L20 6";break;
                 case "right":path="M9 5L16 12L9 19";break;

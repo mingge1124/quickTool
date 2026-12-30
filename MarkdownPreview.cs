@@ -42,7 +42,10 @@ namespace FlashKit {
             readonly TextBlock state=Text("",13,Muted),percent=Text("",13,Ink,true),empty=Text("",15,Muted);
             readonly DispatcherTimer delay=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(480)};
             PdfDocument document;
-            double pageWidth,pageHeight,zoom;
+            const int PagePixels=794,DefaultZoom=90;
+            double pageWidth,pageHeight;
+            int zoom;
+            bool fitWidth;
             int revision;
             bool rendering,pending;
             int spacing;
@@ -59,9 +62,9 @@ namespace FlashKit {
                 var minus=Add(controls,Click(Text("−",19,Ink),()=>Zoom(-1),"Transparent",Mist,"缩小"));
                 minus.Width=minus.Height=30;
                 percent.Width=58;percent.TextAlignment=TextAlignment.Center;
-                var fit=Add(controls,Click(percent,()=>Zoom(0),"Transparent",Mist,"适应宽度"));
-                fit.Height=30;
+                Add(controls,Click(percent,()=>Zoom(0),"Transparent",Mist,"恢复默认缩放 "+DefaultZoom+"%")).Height=30;
                 Add(controls,Icon("plus","放大",()=>Zoom(1),30));
+                Add(controls,Icon("fitWidth","适应栏宽",FitWidth,30),4);
                 Add(bar,Text("预览",14,Ink,true));
                 Add(bar,state,12);
                 Grid.SetRow(Add(Root,scroll),1);scroll.Content=pages;
@@ -80,7 +83,8 @@ namespace FlashKit {
             void Clear(string message){
                 document=null;Current=0;pageHeight=0;
                 pages.Children.Clear();visible.Clear();
-                pages.Width=pages.Height=0;state.Text="";percent.Text="适宽";
+                pages.Width=pages.Height=0;state.Text="";
+                percent.Text=fitWidth?"适宽":(zoom==0?DefaultZoom:zoom)+"%";
                 empty.Text=message;scroll.ScrollToHome();
             }
             public void Schedule(string value,string path,bool reset=false,int layoutSpacing=MarkdownPdf.DefaultSpacing){
@@ -119,16 +123,25 @@ namespace FlashKit {
                 }
             }
             public void Zoom(int step){
-                if(document==null)return;
-                zoom=step==0?0:Math.Min(2,Math.Max(.35,Math.Round(pageWidth/794,2)+step*.15));
+                int current=pageWidth>0?(int)Math.Round(pageWidth*100/PagePixels):zoom==0?DefaultZoom:zoom;
+                fitWidth=false;
+                zoom=step==0?0:Math.Min(200,Math.Max(35,current+step*10));
+                if(document==null)percent.Text=(zoom==0?DefaultZoom:zoom)+"%";
+                Layout();
+            }
+            public void FitWidth(){
+                zoom=0;fitWidth=true;
+                if(document==null)percent.Text="适宽";
                 Layout();
             }
             void Layout(){
                 if(document==null || scroll.ViewportWidth<40)return;
                 double old=pageHeight+14;
-                pageWidth=Math.Round(zoom==0?Math.Min(1588,scroll.ViewportWidth-28):794*zoom);
+                // The default may shrink for a narrow split, but never enlarges the page.
+                double limit=PagePixels*(fitWidth?200:DefaultZoom)/100.0;
+                pageWidth=Math.Round(zoom==0?Math.Min(limit,scroll.ViewportWidth-28):PagePixels*zoom/100.0);
                 pageHeight=Math.Round(pageWidth*297/210);
-                percent.Text=Math.Round(pageWidth*100/794)+"%";
+                percent.Text=Math.Round(pageWidth*100/PagePixels)+"%";
                 pages.Width=Math.Max(scroll.ViewportWidth,pageWidth+28);
                 pages.Height=14+Count*(pageHeight+14);
                 if(old>14 && old!=pageHeight+14)

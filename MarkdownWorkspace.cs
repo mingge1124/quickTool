@@ -27,6 +27,9 @@ namespace FlashKit {
     partial class Shell {
         sealed partial class MarkdownPanel {
             const double DefaultSplit=.46;
+            const int DefaultSourceZoom=85;
+            readonly TextBlock sourcePercent=Text("",13,Ink,true);
+            int sourceZoom;
             double split=DefaultSplit;
             readonly ColumnDefinition sourceColumn=new ColumnDefinition();
             readonly ColumnDefinition previewColumn=new ColumnDefinition();
@@ -73,21 +76,22 @@ namespace FlashKit {
                     previewColumn.Width=new GridLength(mode==0?0:1,GridUnitType.Star);
                 }
             }
+            public void ZoomSource(int step){
+                sourceZoom=step==0?DefaultSourceZoom:Math.Max(70,Math.Min(190,sourceZoom+step*5));
+                Editor.FontSize=17*sourceZoom/100.0;
+                sourcePercent.Text=sourceZoom+"%";
+            }
             void BuildSourceHeader(Grid edit){
                 var bar=Add(edit,new DockPanel{Margin=new Thickness(14,0,10,0)});
                 var controls=Add(bar,Stack(true));DockPanel.SetDock(controls,Dock.Right);
-                var percent=Text("100%",13,Ink,true);
-                percent.Width=58;percent.TextAlignment=TextAlignment.Center;
-                Action<int> zoom=step=>{
-                    Editor.FontSize=step==0?17:Math.Max(12,Math.Min(32,Editor.FontSize+step));
-                    percent.Text=Math.Round(Editor.FontSize*100/17)+"%";
-                };
-                var minus=Add(controls,Click(Text("−",19,Ink),()=>zoom(-1),"Transparent",Mist,"缩小源码"));
+                sourcePercent.Width=58;sourcePercent.TextAlignment=TextAlignment.Center;
+                ZoomSource(0);
+                var minus=Add(controls,Click(Text("−",19,Ink),()=>ZoomSource(-1),"Transparent",Mist,"缩小源码"));
                 minus.Width=minus.Height=30;
-                Add(controls,Click(percent,()=>zoom(0),"Transparent",Mist,"恢复源码字号")).Height=30;
-                Add(controls,Icon("plus","放大源码",()=>zoom(1),30));
+                Add(controls,Click(sourcePercent,()=>ZoomSource(0),"Transparent",Mist,"恢复默认缩放 "+DefaultSourceZoom+"%")).Height=30;
+                Add(controls,Icon("plus","放大源码",()=>ZoomSource(1),30));
                 Editor.PreviewMouseWheel+=(o,e)=>{
-                    if(Keyboard.Modifiers==ModifierKeys.Control){zoom(Math.Sign(e.Delta));e.Handled=true;}
+                    if(Keyboard.Modifiers==ModifierKeys.Control){ZoomSource(Math.Sign(e.Delta));e.Handled=true;}
                 };
                 Add(bar,Text("Markdown 源文",14,Ink,true));
                 var position=Add(bar,Text("行 1，列 1",13,Muted),12);

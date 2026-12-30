@@ -229,6 +229,14 @@ namespace FlashKit {
                     markdown.Editor.Text=manual;
                     WaitFor(()=>markdown.Preview.Ready,20000);Shot("markdown");
                     Check.Expect(markdown.Preview.Ready && markdown.Preview.Count==1,"Markdown live preview shows actual PDF page");
+                    double initialPage=markdown.Preview.PageWidth,initialLine=markdown.Editor.TextArea.TextView.DefaultLineHeight;
+                    Check.Expect(initialPage<=715 && Math.Abs(markdown.Editor.FontSize-14.45)<.01,"Markdown starts at 85% source and at most 90% preview");
+                    for(int i=0;i<3;i++)markdown.ZoomSource(1);
+                    WaitFor(()=>false,80);
+                    double oldLine=markdown.Editor.TextArea.TextView.DefaultLineHeight;
+                    Check.Expect(oldLine>initialLine && markdown.Preview.PageWidth==initialPage,"Markdown source zoom is independent");
+                    markdown.ZoomSource(0);
+                    Check.Expect(Math.Abs(markdown.Editor.FontSize-14.45)<.01,"Markdown resets source to 85%");
                     markdown.OpenPresets();WaitFor(()=>false,80);Shot("markdown-presets");
                     Check.Expect(markdown.PresetsOpen,"Markdown spacing menu opens");
                     markdown.HandleKey(System.Windows.Input.Key.Escape,0);
@@ -239,7 +247,10 @@ namespace FlashKit {
                     Check.Expect(!markdown.PresetsOpen && markdown.Spacing.Value==50,"Markdown keyboard preset selection");
                     markdown.Spacing.Value=25;
                     WaitFor(()=>markdown.Preview.Ready,20000);
+                    markdown.Preview.FitWidth();WaitFor(()=>false,80);
                     double startWidth=markdown.SourceWidth, startPage=markdown.Preview.PageWidth;
+                    Check.Expect(startPage>=initialPage,"Markdown fit-to-width remains available");
+                    Console.WriteLine("Markdown source line height {0} -> {1}, preview width {2} -> {3}",oldLine,initialLine,startPage,initialPage);
                     markdown.Divider.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
                         PresentationSource.FromVisual(markdown.Divider),0,System.Windows.Input.Key.Right){RoutedEvent=System.Windows.Input.Keyboard.KeyDownEvent});
                     WaitFor(()=>false,80);
@@ -250,11 +261,12 @@ namespace FlashKit {
                     Check.Expect(markdown.SourceWidth>startWidth && markdown.Editor.Text==manual,"Markdown retains split ratio and draft");
                     markdown.SetSplit(.46);WaitFor(()=>false,100);
                     MarkdownPdf.Export(manual,path,Path.GetFullPath("Tests/markdown-style.pdf"));
+                    markdown.Preview.Zoom(0);WaitFor(()=>false,60);
                     double fit=markdown.Preview.PageWidth;
                     markdown.Preview.Zoom(1);WaitFor(()=>false,60);
                     Check.Expect(markdown.Preview.PageWidth>fit,"Markdown preview zoom in");
                     markdown.Preview.Zoom(0);WaitFor(()=>false,60);
-                    Check.Expect(markdown.Preview.PageWidth==fit,"Markdown preview fits width");
+                    Check.Expect(markdown.Preview.PageWidth==fit && fit<=715,"Markdown preview resets to smaller default");
                     markdown.HandleKey(System.Windows.Input.Key.P,System.Windows.Input.ModifierKeys.Control);
                     markdown.HandleKey(System.Windows.Input.Key.F11,0);WaitFor(()=>false,250);
                     Check.Expect(markdown.Full && markdown.Mode==2 && markdown.Editor.Text==manual && markdown.Preview.PageWidth>=fit,"Markdown fullscreen preview preserves draft");

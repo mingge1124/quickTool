@@ -76,7 +76,7 @@ namespace FlashKit {
                 Grid.SetColumn(right,2);
                 foreach(var card in new[]{left,right}){card.BorderThickness=new Thickness(1);card.BorderBrush=B("#DCE2EE");}
                 Editor.FontFamily=new FontFamily("Consolas, Microsoft YaHei UI");
-                Editor.FontSize=17;Editor.ShowLineNumbers=true;Editor.WordWrap=true;
+                Editor.ShowLineNumbers=true;Editor.WordWrap=true;
                 Editor.Foreground=B(Ink);Editor.Background=Brushes.Transparent;Editor.LineNumbersForeground=B("#8795AD");
                 Editor.Options.EnableHyperlinks=false;Editor.Options.EnableEmailHyperlinks=false;
                 Editor.Options.HighlightCurrentLine=true;
