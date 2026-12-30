@@ -9,6 +9,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Windows.Threading;
+using System.Net;
+using System.Net.Sockets;
+using System.Threading.Tasks;
 
 namespace FlashKit {
     class Check {
@@ -337,6 +340,7 @@ namespace FlashKit {
             Check.Expect(choice==MarkdownPage && Height==532,"all twelve tools reachable");
             VerifyMarkdown();
             VerifyParameterPanel();
+            VerifyHttp();
             VerifyHosts();
             Navigate(-1);
             string pasted="{\n  \"a\": [1, 2]\n}";
@@ -387,6 +391,7 @@ namespace FlashKit {
             WaitFor(()=>false,100);Shot("parameters-preview");
             Check.Expect(page==-1 && parameterList.Items.Count==8 && query.Text=="" &&
                 ((UrlParameter)parameterList.SelectedItem).Value=="闪启","clipboard automatically previews URL pairs");
+            Check.Expect(HostsButton(frame,"HTTP 调试")!=null,"HTTP debugger linked from clipboard preview");
             move(1);HostsClick("原始值");
             Check.Expect(parameterList.SelectedIndex==1 && ((UrlParameter)parameterList.Items[0]).Value=="%E9%97%AA%E5%90%AF","view encoded parameters");
             HostsClick("收起参数");
@@ -402,10 +407,115 @@ namespace FlashKit {
             WaitFor(()=>false,80);Shot("parameters-long");
             Navigate(-1,"params "+sample);enter();WaitFor(()=>false,100);Shot("parameters");
             Check.Expect(page==ParamsPage && parameterList.Items.Count==8 && query.Text==sample,"parameter command opens local tool");
+            HostsClick("HTTP 调试");WaitFor(()=>false,80);
+            Check.Expect(page==HttpPage && http.Address.Text==sample && http.Query.Rows.Count==8 && !http.Busy && http.Last==null,"HTTP opens parameter table without sending");
+            http.HandleKey(System.Windows.Input.Key.Escape,0);
+            Check.Expect(page==ParamsPage && query.Text==sample,"HTTP returns to parameter tool");
             query.Text="https://example.test";
             Check.Expect(parameterList==null,"link without query clears old result");
             Navigate(-1,"url a b");enter();
             Check.Expect(page==7,"existing URL codec command remains available");
+        }
+        static Task<string> Reply(TcpListener listener,string status,string content,string extra=""){
+            return Task.Run(()=>{
+                using(var client=listener.AcceptTcpClient())
+                using(var stream=client.GetStream()){
+                    client.ReceiveTimeout=5000;client.SendTimeout=5000;
+                    var header=new StringBuilder();
+                    int b;
+                    while((b=stream.ReadByte())>=0){
+                        header.Append((char)b);
+                        if(header.Length>32000)throw new Exception("request header limit");
+                        if(b==10 && header.ToString().EndsWith("\r\n\r\n"))break;
+                    }
+                    string head=header.ToString();
+                    if(head.ToLowerInvariant().Contains("expect: 100-continue")){
+                        var interim=Encoding.ASCII.GetBytes("HTTP/1.1 100 Continue\r\n\r\n");
+                        stream.Write(interim,0,interim.Length);
+                    }
+                    string size=head.Split('\n').FirstOrDefault(s=>s.StartsWith("Content-Length:",StringComparison.OrdinalIgnoreCase));
+                    var body=new byte[size==null?0:int.Parse(size.Split(':')[1].Trim())];
+                    for(int offset=0;offset<body.Length;){
+                        int n=stream.Read(body,offset,body.Length-offset);
+                        if(n==0)throw new EndOfStreamException();
+                        offset+=n;
+                    }
+                    byte[] data=Encoding.UTF8.GetBytes(content);
+                    byte[] response=Encoding.ASCII.GetBytes("HTTP/1.1 "+status+"\r\nContent-Type: application/json; charset=utf-8\r\n"+
+                        "X-Test: local\r\n"+extra+"Content-Length: "+data.Length+"\r\nConnection: close\r\n\r\n");
+                    stream.Write(response,0,response.Length);stream.Write(data,0,data.Length);
+                    return head+Encoding.UTF8.GetString(body);
+                }
+            });
+        }
+        void VerifyHttp(){
+            Navigate(-1,"http");enter();
+            Check.Expect(page==HttpPage && !http.Busy,"HTTP search shortcut");
+            http.ImportText("tag=a+b&tag=%2b&empty=&flag");
+            Check.Expect(http.Address.Text=="?tag=a+b&tag=%2b&empty=&flag" && http.Query.Rows[0].Value=="a b","HTTP bare query and duplicate keys");
+            http.Query.Rows[0].Value="a&b=3";
+            http.Query.Rows[2].Enabled=false;
+            Check.Expect(http.Address.Text=="?tag=a%26b%3D3&tag=%2b&flag","HTTP bidirectional encoding and toggles");
+            http.MoveToForm();
+            Check.Expect(http.Snapshot().Method=="POST" && http.Snapshot().Kind==2 && http.Payload.Text=="tag=a%26b%3D3&tag=%2b&flag" && http.Address.Text=="","HTTP converts enabled fields to POST form");
+            http.Address.Text="https://example.test/path?word=%E4%B8%AD#frag";
+            http.Query.Rows[0].Value="abc";
+            Check.Expect(http.Address.Text=="https://example.test/path?word=abc#frag","HTTP query edit preserves hash");
+            foreach(string invalid in new[]{"file:///C:/file","javascript:alert(1)","/relative","ftp://example.org"}){
+                try{using(new HttpDraft{Url=invalid}.Build()){}throw new Exception("invalid URI accepted");}catch(FormatException){}
+            }
+            Check.Expect(true,"HTTP rejects non-web URIs");
+            try{HttpDraft.FromText("curl https://example.test -d @input.json");throw new Exception("file import allowed");}catch(FormatException){}
+            Check.Expect(true,"HTTP cURL cannot read local files");
+            var server=new TcpListener(IPAddress.Loopback,0);
+            server.Start();
+            try{
+                string url="http://127.0.0.1:"+((IPEndPoint)server.LocalEndpoint).Port+"/api/orders";
+                string json="{\"code\":0,\"message\":\"查询成功\",\"data\":[{\"id\":9007199254740993123,\"name\":\"测试订单\",\"quantity\":2}],\"total\":1}";
+                Navigate(-1,"http "+url+"?page=1&size=20&tag=one&tag=two&empty=&flag");enter();
+                WaitFor(()=>false,80);
+                Check.Expect(!server.Pending() && http.Query.Rows.Count==6,"HTTP no network before send");
+                http.Query.Rows[3].Enabled=false;
+                var captured=Reply(server,"200 OK",json);
+                var task=http.Send();WaitFor(()=>task.IsCompleted && captured.IsCompleted,9000);
+                Check.Expect(task.IsCompleted && !task.IsFaulted && http.Last!=null && http.Last.Code==200 &&
+                    captured.IsCompleted && captured.Result.StartsWith("GET /api/orders?page=1&size=20&tag=one&empty=&flag HTTP/1.1"),"HTTP real GET and exact wire query");
+                Check.Expect(http.Result.Text.Contains("9007199254740993123") && http.Result.Text.Contains("\n") && http.Last.Size==Encoding.UTF8.GetByteCount(json),"HTTP pretty response retains long IDs and UTF-8");
+                WaitFor(()=>false,160);Shot("http");
+                http.ShowResponse(1);Check.Expect(http.Result.Text==json,"HTTP raw response");
+                http.ShowResponse(2);Check.Expect(http.Result.Text.Contains("X-Test: local"),"HTTP response headers");
+                string post="{\"title\":\"接口 测试\"}";
+                string cmd="curl '"+url+"' \\\n  -H 'Content-Type: application/json' -H 'X-Mode: sample' --data-raw '"+post+"'";
+                Navigate(-1);
+                var paste=new DataObjectPastingEventArgs(new DataObject(DataFormats.UnicodeText,cmd),false,DataFormats.UnicodeText);
+                query.RaiseEvent(paste);
+                var draft=http.Snapshot();
+                Check.Expect(paste.CommandCancelled && page==HttpPage && !server.Pending() && draft.Method=="POST" && draft.Kind==1 && draft.Body==post,"HTTP multiline cURL import never executes");
+                captured=Reply(server,"422 Unprocessable Entity","{\"error\":\"参数不完整\"}");
+                task=http.Send();WaitFor(()=>task.IsCompleted && captured.IsCompleted,9000);
+                Check.Expect(task.IsCompleted && captured.IsCompleted && captured.Result.EndsWith(post) && captured.Result.Contains("X-Mode: sample") &&
+                    http.Last.Code==422 && http.Result.Text.Contains("参数不完整") && http.HistoryCount>=2,"HTTP JSON POST, custom header and error body");
+                WaitFor(()=>false,100);Shot("http-post");
+                http.History.SelectedIndex=2;
+                Check.Expect(http.Snapshot().Method=="GET" && http.Query.Rows.Count==5 && http.Last==null && !server.Pending(),"HTTP history restores GET without replaying");
+                http.History.SelectedIndex=1;
+                Check.Expect(http.Snapshot().Method=="POST" && http.Payload.Text==post && http.Headers.Rows.Count==2 && !server.Pending(),"HTTP history restores POST with headers and body");
+                http.ImportText("curl "+url+" --data 'a=1&b=test+name'");
+                captured=Reply(server,"302 Found","","Location: /next\r\n");
+                task=http.Send();WaitFor(()=>task.IsCompleted && captured.IsCompleted,9000);
+                Check.Expect(task.IsCompleted && captured.IsCompleted && captured.Result.Contains("application/x-www-form-urlencoded") &&
+                    captured.Result.EndsWith("a=1&b=test+name") && http.Last.Code==302 && !server.Pending(),"HTTP form and redirect inspection");
+                http.ImportText(url);
+                task=http.Send();WaitFor(()=>server.Pending(),3000);
+                Check.Expect(http.Busy && server.Pending(),"HTTP awaiting response");
+                using(var waiting=server.AcceptTcpClient()){
+                    http.Cancel();WaitFor(()=>task.IsCompleted,4000);
+                    Check.Expect(task.IsCompleted && !http.Busy && http.Last==null,"HTTP cancellation clears stale response");
+                }
+                http.HandleKey(System.Windows.Input.Key.F11,0);Check.Expect(http.Full,"HTTP fullscreen");
+                http.HandleKey(System.Windows.Input.Key.Escape,0);
+                Navigate(-1);Check.Expect(Height==120 && Content==surface,"HTTP restores launcher");
+            }finally{server.Stop();}
         }
         System.Windows.Controls.Primitives.ButtonBase HostsButton(DependencyObject parent,string title){
             var button=parent as System.Windows.Controls.Primitives.ButtonBase;

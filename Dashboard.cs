@@ -65,7 +65,7 @@ namespace FlashKit {
             if(tool==7){title="文本编解码";tip="Base64、URL、Unicode 和 HTML 实体";}
             if(tool==8){title="生成 UUID v4";tip="输入 uuid 回车复制，或选择批量生成";}
             if(tool==HostsPage){title="管理本机 Hosts";tip="按环境保存域名映射，一键切换或停用";}
-            if(tool==ParamsPage){title="解析 URL 参数";tip="粘贴链接或参数串，逐项查看和复制";}
+            if(tool==ParamsPage){title="URL 参数与 HTTP 调试";tip="解析链接，或按 Alt + H 编辑并发送请求";}
             if(tool==MarkdownPage){title="Markdown 转 PDF";tip="打开文件或粘贴文本，在本机生成 A4 文档";}
             Add(p,Tile(tool,62),170,41);
             var heading=Add(p,Text(title,21,Ink,true),0,124);heading.Width=401;heading.TextAlignment=TextAlignment.Center;
@@ -93,7 +93,9 @@ namespace FlashKit {
             var box=(TextBox)sender;
             string prefix=box.Text.Remove(box.SelectionStart,box.SelectionLength).Trim();
             string raw=(e.DataObject.GetData(DataFormats.UnicodeText) as string??"").Trim();
-            if((prefix=="" || prefix.Equals("json",StringComparison.OrdinalIgnoreCase)) && JsonPayload.LooksLike(raw)){
+            if((prefix=="" && HttpDraft.IsCurl(raw)) || (prefix.Equals("http",StringComparison.OrdinalIgnoreCase) && (HttpDraft.IsCurl(raw)||UrlParameters.Recognize(raw,false)))){
+                e.CancelCommand();Navigate(HttpPage,raw);
+            }else if((prefix=="" || prefix.Equals("json",StringComparison.OrdinalIgnoreCase)) && JsonPayload.LooksLike(raw)){
                 e.CancelCommand();Navigate(6,raw);
             }else if((prefix=="" || ParameterCommand(prefix)) && UrlParameters.Recognize(raw,false)){
                 e.CancelCommand();Navigate(ParamsPage,raw);
@@ -109,6 +111,12 @@ namespace FlashKit {
             string s=query.Text.Trim(), lower=s.ToLowerInvariant();
             var command=Regex.Match(s,@"^(\S+)(?:\s+(.*))?$",RegexOptions.Singleline);
             string verb=command.Groups[1].Value.ToLowerInvariant(),arg=command.Groups[2].Value;
+            if(new[]{"http","https","api","接口","接口调试","请求调试","http调试","http请求","http请求调试","postman","curl","curl.exe"}.Contains(verb) ||
+               (HttpDraft.Methods.Contains(verb.ToUpperInvariant()) && Regex.IsMatch(arg,@"^https?://",RegexOptions.IgnoreCase))){
+                string seed=HttpDraft.IsCurl(s)||HttpDraft.Methods.Contains(verb.ToUpperInvariant())?s:arg;
+                hits.Add(new MatchItem{Tool=ParamsPage,Name="HTTP 请求调试",Info="Alt + H",Run=()=>Navigate(HttpPage,seed)});
+                ShowHits(hits);return;
+            }
             if(ParameterCommand(verb) || UrlParameters.Recognize(s,false)){
                 string source=ParameterCommand(verb)?arg:s;
                 hits.Add(new MatchItem{Tool=ParamsPage,Name="URL 参数解析",Info="本地解析",Run=()=>Navigate(ParamsPage,source)});

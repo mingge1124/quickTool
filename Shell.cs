@@ -32,7 +32,7 @@ namespace FlashKit {
         [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
         readonly string[] hotNames={"Alt + Space","Ctrl + Alt + Space","Alt + Q","Ctrl + Shift + Space","Ctrl + Alt + Q"};
         readonly uint[] mods={1,3,1,6,3},keys={32,32,81,32,81};
-        const int HostsPage=9,ParamsPage=10,MarkdownPage=11,SettingsPage=12;
+        const int HostsPage=9,ParamsPage=10,MarkdownPage=11,SettingsPage=12,HttpPage=13;
         readonly string[] names={"时间戳转换","谷歌验证器","应用启动","计算器","翻译","文件搜索","JSON 格式化","编解码","UUID 生成","Hosts 管理","URL 参数","Markdown 转 PDF"};
         readonly string[] aliases={"时间戳转换 日期 sjc shijian riqi time unix timestamp","谷歌验证器 动态验证码 yzm yzq google authenticator otp totp 2fa","应用启动 软件快速打开 启动器 app open rj yy qd","计算器 计算 calc jsq jisuan math","翻译 中英 translate fy fanyi","文件搜索 文件夹 查找 wjss file find","json 格式化 压缩 校验 gsh","编解码 编码 解码 base64 url unicode html codec bjm","uuid guid 生成 随机标识符","hosts 管理 hosts管理 域名 映射 环境切换","url参数 链接参数 参数解析 链接解析 查询参数 网址参数 url解析 params querystring csjx","markdown 转 pdf markdown转pdf md转pdf md2pdf 文档转pdf"};
         Preferences pref=new Preferences();
@@ -225,6 +225,11 @@ namespace FlashKit {
         void HandleKey(object sender,KeyEventArgs e) {
             Key k=e.Key==Key.System?e.SystemKey:e.Key;
             if(Keyboard.Modifiers==ModifierKeys.Alt && k==Key.U){Navigate(ParamsPage);e.Handled=true;return;}
+            if(Keyboard.Modifiers==ModifierKeys.Alt && k==Key.H){Navigate(HttpPage,parameterPreview??(page==ParamsPage?query.Text:""));e.Handled=true;return;}
+            if(page==HttpPage){
+                if(http.HandleKey(k,Keyboard.Modifiers)){e.Handled=true;return;}
+                if(Keyboard.Modifiers!=ModifierKeys.Alt)return;
+            }
             if(Keyboard.Modifiers==ModifierKeys.Alt && k==Key.M){Navigate(MarkdownPage);e.Handled=true;return;}
             if(page==MarkdownPage && markdown.HandleKey(k,Keyboard.Modifiers)){e.Handled=true;return;}
             if(parameterList!=null && k==Key.Enter && Keyboard.Modifiers==ModifierKeys.Control){
@@ -270,6 +275,7 @@ namespace FlashKit {
         }
         void Navigate(int dest,string seed="") {
             if(hosts!=null && !hosts.CanLeave())return;
+            bool fromParameters=page==ParamsPage || parameterPreview!=null;
             parameterPreview=null;parameterList=null;decodeParameters=true;
             if(dest==ParamsPage && seed=="" && !testing){
                 string clipboard=ReadParameterClipboard();
@@ -282,6 +288,10 @@ namespace FlashKit {
             CancelTranslation();translationDelay=null;
             tick=enter=back=null;move=null;
             page=dest;choice=0;overview=false;frame.Children.Clear();
+            if(dest==HttpPage){
+                if(http==null)http=new HttpPanel(this);
+                http.Show(seed,fromParameters);return;
+            }
             if(dest==6){OpenJson(seed);return;}
             if(dest==MarkdownPage){
                 if(markdown==null)markdown=new MarkdownPanel(this);

@@ -93,6 +93,7 @@ namespace FlashKit {
                 prompt.Width=748;prompt.TextAlignment=TextAlignment.Center;
                 var example=Add(body,Text("例如  https://example.com/?page=1&lang=zh   或   page=1&lang=zh",14,Muted),0,126);
                 example.Width=748;example.TextAlignment=TextAlignment.Center;
+                Add(body,Btn("HTTP 调试",()=>Navigate(HttpPage,source),126,true),311,157);
                 return;
             }
             int height=Math.Max(140,Math.Min(280,items.Count*35+items.Count(x=>x.Value.Length>47 || x.Key.Length>22)*23));
@@ -100,9 +101,9 @@ namespace FlashKit {
             Foot("复制值",true);
             Add(body,Text(inline?"剪贴板参数":"查询参数",16,Ink,true),23,18);
             Add(body,Text(items.Count+" 项",14,Blue,true),inline?116:100,20);
-            if(items.Any(x=>x.DecodeFailed))Add(body,Text("部分转义无效，已保留原值",12,"#A65C11"),170,21);
-            else Add(body,Text("点击参数名可复制",12,Muted),169,21);
-            int left=inline?391:432;
+            if(items.Any(x=>x.DecodeFailed))Add(body,Text("无效转义保留原值",12,"#A65C11"),176,21);
+            else Add(body,Text("点击参数名可复制",12,Muted),176,21);
+            int left=inline?302:344;
             Action<bool> change=decode=>{
                 int old=parameterList.SelectedIndex;
                 decodeParameters=decode;Redraw();
@@ -111,10 +112,12 @@ namespace FlashKit {
                 parameterList.ScrollIntoView(parameterList.SelectedItem);
                 query.Focus();
             };
-            Add(body,Btn("解码值",()=>change(true),80,decodeParameters),left,10).Height=34;
-            Add(body,Btn("原始值",()=>change(false),80,!decodeParameters),left+85,10).Height=34;
-            var copyAll=Add(body,Btn("复制全部",CopyAllParameters,113),left+178,10);
+            Add(body,Btn("解码值",()=>change(true),74,decodeParameters),left,10).Height=34;
+            Add(body,Btn("原始值",()=>change(false),74,!decodeParameters),left+80,10).Height=34;
+            var copyAll=Add(body,Btn("复制全部",CopyAllParameters,92),left+162,10);
             copyAll.Height=34;copyAll.ToolTip="按行复制所有参数    Ctrl + Enter";
+            var debug=Add(body,Btn("HTTP 调试",()=>Navigate(HttpPage,source),106,true),left+270,10);
+            debug.Height=34;debug.ToolTip="带入当前参数，不会自动发送    Alt + H";
             if(inline)Add(body,Icon("close","收起参数",()=>{parameterPreview=null;Redraw();query.Focus();}),692,10);
             var table=new Grid{Width=706,Height=height+32};
             var header=Add(table,new Canvas{Height=31,Background=B(Snow),VerticalAlignment=VerticalAlignment.Top});

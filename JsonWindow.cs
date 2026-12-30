@@ -57,6 +57,7 @@ namespace FlashKit {
         }
         void LeaveEditor() {
             if(jsonView!=null){jsonView.Dispose();jsonView=null;}
+            else if(page==HttpPage)http.Hide();
             else markdown.Hide();
             editorSurface.Child=null;editorSurface=null;
             Content=surface;SetBounds(launcherBounds);
