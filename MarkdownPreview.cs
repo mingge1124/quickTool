@@ -126,7 +126,7 @@ namespace FlashKit {
             void Layout(){
                 if(document==null || scroll.ViewportWidth<40)return;
                 double old=pageHeight+14;
-                pageWidth=Math.Round(zoom==0?Math.Min(1100,scroll.ViewportWidth-28):794*zoom);
+                pageWidth=Math.Round(zoom==0?Math.Min(1588,scroll.ViewportWidth-28):794*zoom);
                 pageHeight=Math.Round(pageWidth*297/210);
                 percent.Text=Math.Round(pageWidth*100/794)+"%";
                 pages.Width=Math.Max(scroll.ViewportWidth,pageWidth+28);

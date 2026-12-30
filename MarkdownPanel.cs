@@ -9,11 +9,12 @@ using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Win32;
+using ICSharpCode.AvalonEdit;
 
 namespace FlashKit {
     partial class Shell {
         MarkdownPanel markdown;
-        sealed class MarkdownPanel {
+        sealed partial class MarkdownPanel {
             readonly Shell owner;
             readonly Grid panel=new Grid{Background=Brushes.Transparent,AllowDrop=true};
             readonly Grid workspace=new Grid{Margin=new Thickness(20,0,20,0)};
@@ -23,7 +24,7 @@ namespace FlashKit {
             public readonly MarkdownPreview Preview=new MarkdownPreview();
             public int Mode {get;private set;}
             public bool Full {get;private set;}
-            public readonly TextBox Editor=Input(15);
+            public readonly TextEditor Editor=new TextEditor();
             public readonly Slider Spacing=new Slider{Minimum=0,Maximum=100,Width=164,
                 TickFrequency=1,IsSnapToTickEnabled=true,IsMoveToPointEnabled=true,
                 SmallChange=1,LargeChange=10,VerticalAlignment=VerticalAlignment.Center,
@@ -67,23 +68,29 @@ namespace FlashKit {
                 BuildSpacingBar();
                 filename=Add(toolbar,Text("",14,Muted),16);
                 Grid.SetRow(Add(panel,workspace),2);
-                workspace.ColumnDefinitions.Add(new ColumnDefinition());workspace.ColumnDefinitions.Add(new ColumnDefinition());
+                BuildSplitter();
                 var edit=new Grid();
                 edit.RowDefinitions.Add(new RowDefinition{Height=new GridLength(44)});edit.RowDefinitions.Add(new RowDefinition());
-                Add(edit,Text("Markdown 源文",14,Ink,true),15);
+                BuildSourceHeader(edit);
                 left=Add(workspace,Box(9,"White",edit));right=Add(workspace,Box(9,"White",Preview.Root));
-                Grid.SetColumn(right,1);
+                Grid.SetColumn(right,2);
                 foreach(var card in new[]{left,right}){card.BorderThickness=new Thickness(1);card.BorderBrush=B("#DCE2EE");}
-                Editor.AcceptsReturn=true;Editor.AcceptsTab=true;
-                Editor.FontFamily=new FontFamily("Consolas, Microsoft YaHei");
-                Editor.TextWrapping=TextWrapping.Wrap;
-                Editor.VerticalContentAlignment=VerticalAlignment.Top;
+                Editor.FontFamily=new FontFamily("Consolas, Microsoft YaHei UI");
+                Editor.FontSize=17;Editor.ShowLineNumbers=true;Editor.WordWrap=true;
+                Editor.Foreground=B(Ink);Editor.Background=Brushes.Transparent;Editor.LineNumbersForeground=B("#8795AD");
+                Editor.Options.EnableHyperlinks=false;Editor.Options.EnableEmailHyperlinks=false;
+                Editor.Options.HighlightCurrentLine=true;
+                Editor.TextArea.TextView.CurrentLineBackground=B("#EAF0FC");
+                Editor.TextArea.TextView.CurrentLineBorder=new Pen(Brushes.Transparent,0);
+                foreach(FrameworkElement margin in Editor.TextArea.LeftMargins)
+                    margin.Margin=new Thickness(0,0,margin is ICSharpCode.AvalonEdit.Editing.LineNumberMargin?10:12,0);
+                Editor.TextArea.TextView.LineTransformers.Add(new MarkdownColors());
+                Editor.HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled;
                 Editor.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;
                 Editor.AllowDrop=true;
                 var field=Add(edit,new Grid{Background=B("#F8F9FC")});Grid.SetRow(field,1);
-                Add(field,Editor);Editor.Margin=new Thickness(14,12,6,12);
-                TextBlock.SetLineHeight(Editor,23);
-                hint=Add(field,Text("输入或粘贴 Markdown，也可以拖入 .md 文件",15,"#8492A9"),16,13);
+                Add(field,Editor);Editor.Padding=new Thickness(10,12,10,12);
+                hint=Add(field,Text("输入或粘贴 Markdown，也可以拖入 .md 文件",16,"#8492A9"),60,13);
                 hint.IsHitTestVisible=false;hint.VerticalAlignment=VerticalAlignment.Top;hint.TextWrapping=TextWrapping.Wrap;
                 var foot=Add(panel,new DockPanel{Margin=new Thickness(22,0,20,0)});Grid.SetRow(foot,3);
                 var actions=Add(foot,Stack(true));DockPanel.SetDock(actions,Dock.Right);
@@ -142,21 +149,9 @@ namespace FlashKit {
                 Add(spacingBar,Text("宽松",13,Muted),8);
                 System.Windows.Automation.AutomationProperties.SetName(Spacing,"排版间距");
                 Spacing.Value=owner.pref.MarkdownSpacing;
-                var value=Text("",14,Blue,true);
-                var presets=new ContextMenu{Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
-                var choose=Add(spacingBar,Click(value,()=>presets.IsOpen=true,Mist,"#DCE6FF","选择排版间距"),10);
-                choose.Width=62;choose.Height=32;presets.PlacementTarget=choose;
-                foreach(int level in new[]{0,MarkdownPdf.DefaultSpacing,50,MarkdownPdf.StandardSpacing,100}){
-                    int target=level;
-                    string label=level==0?"最紧凑":level==MarkdownPdf.DefaultSpacing?"紧凑（默认）":level==50?"适中":level==MarkdownPdf.StandardSpacing?"标准":"最宽松";
-                    var item=new MenuItem{Header=level+"   "+label};
-                    item.Click+=delegate{Spacing.Value=target;};
-                    presets.Items.Add(item);
-                }
-                Action update=()=>value.Text=((int)Spacing.Value)+"  ▾";
-                update();
+                BuildPresets();
                 Spacing.ValueChanged+=delegate{
-                    update();Reset();Schedule();
+                    UpdatePresetLabel();Reset();Schedule();
                     saveSpacing.Stop();saveSpacing.Start();
                 };
                 saveSpacing.Tick+=delegate{SaveSpacing();};
@@ -170,12 +165,14 @@ namespace FlashKit {
                 owner.SavePref();
             }
             public void Show(){
-                owner.OpenEditor(panel,1280,900);
+                var area=owner.ScreenArea(false);
+                owner.OpenEditor(panel,area.Width,area.Height);
                 active=true;fullText.Text="全屏  F11";
                 SetMode(Mode);
                 Schedule(true);
             }
             public void Hide(){
+                ClosePresets();
                 SaveSpacing();
                 active=Full=false;Preview.Schedule("",null);
             }
@@ -184,6 +181,7 @@ namespace FlashKit {
             }
             public void SetMode(int mode){
                 bool wasHidden=Mode==0;
+                ArrangeColumns(mode);
                 Mode=mode;modes.Children.Clear();
                 var names=new[]{"编辑","分栏","预览"};
                 for(int i=0;i<names.Length;i++){
@@ -195,18 +193,15 @@ namespace FlashKit {
                 }
                 left.Visibility=mode==2?Visibility.Collapsed:Visibility.Visible;
                 right.Visibility=mode==0?Visibility.Collapsed:Visibility.Visible;
-                left.Margin=new Thickness(0,0,mode==1?7:0,0);
-                right.Margin=new Thickness(mode==1?7:0,0,0,0);
-                workspace.ColumnDefinitions[0].Width=new GridLength(mode==2?0:mode==1?42:100,GridUnitType.Star);
-                workspace.ColumnDefinitions[1].Width=new GridLength(mode==0?0:mode==1?58:100,GridUnitType.Star);
                 if(mode==0)Preview.Schedule("",null);
                 else if(wasHidden)Schedule(true);
-                if(mode!=2)Editor.Focus();else Preview.Focus();
+                if(mode!=2)Editor.TextArea.Focus();else Preview.Focus();
             }
             void ToggleSize(){
                 owner.ToggleEditorSize(Full);Full=!Full;fullText.Text=Full?"退出全屏":"全屏  F11";
             }
             public bool HandleKey(Key key,ModifierKeys modifiers){
+                if(PresetsOpen && PresetKey(key))return true;
                 if(key==Key.F11 || (key==Key.Escape && Full))ToggleSize();
                 else if(modifiers==ModifierKeys.Control && key==Key.O)Choose();
                 else if(modifiers==ModifierKeys.Control && key==Key.Enter)Save();
@@ -220,14 +215,14 @@ namespace FlashKit {
             void Reset(){
                 output=null;
                 view.Visibility=locate.Visibility=Visibility.Hidden;
-                hint.Visibility=Editor.Text.Length==0?Visibility.Visible:Visibility.Hidden;
+                hint.Visibility=Editor.Document.TextLength==0?Visibility.Visible:Visibility.Hidden;
                 filename.Text=string.IsNullOrEmpty(source)?"Markdown 文本":Path.GetFileName(source);
                 filename.ToolTip=source;
-                Message("A4  ·  本地排版  ·  "+Editor.Text.Length.ToString("N0")+" 字符");
+                Message("A4  ·  本地排版  ·  "+Editor.Document.LineCount.ToString("N0")+" 行  ·  "+Editor.Document.TextLength.ToString("N0")+" 字符");
             }
             void SetText(string text,string path){
-                source=path;Editor.Text=text;Editor.CaretIndex=0;Editor.ScrollToHome();
-                Reset();Schedule(true);if(Mode!=2)Editor.Focus();
+                source=path;Editor.Text=text;Editor.CaretOffset=0;Editor.ScrollToHome();
+                Reset();Schedule(true);if(Mode!=2)Editor.TextArea.Focus();
             }
             void Paste(){
                 try {
@@ -253,7 +248,7 @@ namespace FlashKit {
             }
             public async void Save(){
                 if(busy)return;
-                if(string.IsNullOrWhiteSpace(Editor.Text)){Message("请先打开文件或输入 Markdown",true);Editor.Focus();return;}
+                if(string.IsNullOrWhiteSpace(Editor.Text)){Message("请先打开文件或输入 Markdown",true);Editor.TextArea.Focus();return;}
                 var dialog=new SaveFileDialog{Title="导出 PDF",Filter="PDF 文件|*.pdf",DefaultExt=".pdf",
                     OverwritePrompt=true,FileName=string.IsNullOrEmpty(source)?"Markdown.pdf":Path.ChangeExtension(Path.GetFileName(source),".pdf")};
                 if(!string.IsNullOrEmpty(source))dialog.InitialDirectory=Path.GetDirectoryName(source);

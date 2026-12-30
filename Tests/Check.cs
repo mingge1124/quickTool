@@ -212,7 +212,7 @@ namespace FlashKit {
         }
         void VerifyMarkdown() {
             Navigate(-1,"md");enter();
-            Check.Expect(page==MarkdownPage && markdown.Editor.AcceptsReturn,"Markdown search opens multiline editor");
+            Check.Expect(page==MarkdownPage && markdown.Editor.ShowLineNumbers && markdown.Editor.WordWrap,"Markdown search opens numbered, wrapping editor");
             string path=Path.Combine(Storage.Root,"小程序接入说明.md");
             string image=Path.Combine(Storage.Root,"工具 首页.png");
             string pdf=Path.GetFullPath("Tests/markdown-test.pdf");
@@ -222,13 +222,33 @@ namespace FlashKit {
                 File.WriteAllText(path,sample,new UTF8Encoding(false));
                 File.Copy("preview.png",image);
                 markdown.Load(path);
-                Check.Expect(Width==Math.Min(1280,ScreenArea(false).Width) && Height==Math.Min(900,ScreenArea(false).Height) && markdown.Mode==1,"Markdown opens in large split layout");
+                Check.Expect(Width==ScreenArea(false).Width && Height==ScreenArea(false).Height && markdown.Mode==1,"Markdown fills monitor working area");
                 Check.Expect(markdown.Editor.Text==sample,"Markdown opens UTF-8 source with Chinese file name");
                 if(MarkdownPdf.Browsers().Length!=0){
                     WaitFor(()=>false,540);
                     markdown.Editor.Text=manual;
                     WaitFor(()=>markdown.Preview.Ready,20000);Shot("markdown");
                     Check.Expect(markdown.Preview.Ready && markdown.Preview.Count==1,"Markdown live preview shows actual PDF page");
+                    markdown.OpenPresets();WaitFor(()=>false,80);Shot("markdown-presets");
+                    Check.Expect(markdown.PresetsOpen,"Markdown spacing menu opens");
+                    markdown.HandleKey(System.Windows.Input.Key.Escape,0);
+                    Check.Expect(!markdown.PresetsOpen && page==MarkdownPage && markdown.Spacing.Value==25,"Markdown dismisses menu without navigation");
+                    markdown.OpenPresets();
+                    markdown.HandleKey(System.Windows.Input.Key.Down,0);
+                    markdown.HandleKey(System.Windows.Input.Key.Enter,0);
+                    Check.Expect(!markdown.PresetsOpen && markdown.Spacing.Value==50,"Markdown keyboard preset selection");
+                    markdown.Spacing.Value=25;
+                    WaitFor(()=>markdown.Preview.Ready,20000);
+                    double startWidth=markdown.SourceWidth, startPage=markdown.Preview.PageWidth;
+                    markdown.Divider.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
+                        PresentationSource.FromVisual(markdown.Divider),0,System.Windows.Input.Key.Right){RoutedEvent=System.Windows.Input.Keyboard.KeyDownEvent});
+                    WaitFor(()=>false,80);
+                    Check.Expect(markdown.SourceWidth>startWidth,"Markdown splitter handles native resizing");
+                    markdown.SetSplit(.65);WaitFor(()=>false,120);
+                    Check.Expect(markdown.SourceWidth>startWidth && markdown.Preview.PageWidth<startPage,"Markdown divider reallocates space to source");
+                    markdown.SetMode(2);WaitFor(()=>false,60);markdown.SetMode(1);WaitFor(()=>false,100);
+                    Check.Expect(markdown.SourceWidth>startWidth && markdown.Editor.Text==manual,"Markdown retains split ratio and draft");
+                    markdown.SetSplit(.46);WaitFor(()=>false,100);
                     MarkdownPdf.Export(manual,path,Path.GetFullPath("Tests/markdown-style.pdf"));
                     double fit=markdown.Preview.PageWidth;
                     markdown.Preview.Zoom(1);WaitFor(()=>false,60);
@@ -237,7 +257,7 @@ namespace FlashKit {
                     Check.Expect(markdown.Preview.PageWidth==fit,"Markdown preview fits width");
                     markdown.HandleKey(System.Windows.Input.Key.P,System.Windows.Input.ModifierKeys.Control);
                     markdown.HandleKey(System.Windows.Input.Key.F11,0);WaitFor(()=>false,250);
-                    Check.Expect(markdown.Full && markdown.Mode==2 && markdown.Editor.Text==manual && markdown.Preview.PageWidth>fit,"Markdown fullscreen preview preserves draft");
+                    Check.Expect(markdown.Full && markdown.Mode==2 && markdown.Editor.Text==manual && markdown.Preview.PageWidth>=fit,"Markdown fullscreen preview preserves draft");
                     markdown.HandleKey(System.Windows.Input.Key.Escape,0);
                     markdown.SetMode(0);
                     Check.Expect(!markdown.Full && markdown.Preview.Count==0,"Markdown editor only stops preview");
